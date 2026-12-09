@@ -18,10 +18,9 @@ UI-managed outbound REST command console with live diagnostics and template vari
 
 ## Highlights
 
-- **Real-Time Multi-User Sync (Admin & Non-Admin):** Lightweight `rest_less` custom integration persists shared data in `<config>/.storage/rest_less` so normal non-admin household members sync in real time without Administrator privileges or external `input_*` helpers.
-- **Automatic Card Registration & Local Brand Icon:** Adding the integration automatically serves and registers `/rest_less_static/rest-less.js` in Lovelace Dashboard Resources (`lovelace/resources`)—appearing immediately in **Add Card** without manual resource setup—and displays a native brand icon in **Settings -> Devices & Services**.
-- **Native Edit Mode + Live Settings Gear:** Configure from Home Assistant's visual card editor **or** tune live at 60fps from wall tablets and Companion Apps via the corner **Settings Gear** drawer.
-- **Clean Uninstall:** Deleting **RESTless Commands** in **Settings -> Devices & Services** automatically removes its Lovelace Dashboard Resource, `<config>/.storage/rest_less`, and any `<config>/.storage/rest_less_media/` uploads.
+**RESTless** replaces Home Assistant's YAML-only `rest_command` workflow with a native UI integration under **Settings → Devices & Services**—allowing you to create, import (from `curl` or a strictly read-only scan of `configuration.yaml` and `packages`), test inline, edit, and trigger outbound HTTP requests without editing YAML files or restarting Home Assistant.
+
+> **RESTful vs. RESTless:** Home Assistant's built-in **RESTful** (`rest`) integration polls endpoints to create inbound sensors. **RESTless** (`rest_less`) is built strictly for **outbound, on-demand HTTP actions** (`rest_less.<slug>`) with Jinja2 templates and structured `ServiceResponse` payloads.
 
 ---
 
