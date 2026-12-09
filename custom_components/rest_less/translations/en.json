@@ -1,0 +1,113 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up RESTless",
+        "description": "Create the **RESTless** hub to manage outbound HTTP REST commands from **Settings -> Devices & Services** without editing `configuration.yaml` or restarting Home Assistant."
+      }
+    },
+    "abort": {
+      "already_configured": "RESTless is already configured.",
+      "single_instance_allowed": "Only a single RESTless hub instance is needed. Add individual commands under the existing RESTless integration entry."
+    }
+  },
+  "config_subentries": {
+    "command": {
+      "entry_type": "REST command",
+      "initiate_flow": {
+        "user": "Add REST command",
+        "reconfigure": "Reconfigure REST command"
+      },
+      "step": {
+        "user": {
+          "title": "Add Outbound REST Command",
+          "description": "Choose how you want to add an outbound HTTP command to **RESTless**.",
+          "menu_options": {
+            "manual": "Configure command manually",
+            "curl": "Import from cURL",
+            "import_yaml": "Import from configuration.yaml and packages"
+          }
+        },
+        "curl": {
+          "title": "Import Command from cURL",
+          "description": "Paste a `curl` command (single-line or multi-line with `\\` continuations). Flags like `-X`, `-H`, `-u`, `-d`, `-k`, and `-m` are automatically mapped into the editor.",
+          "data": {
+            "curl_command": "cURL Command"
+          },
+          "data_description": {
+            "curl_command": "Example: `curl -X POST https://api.example.com/reboot -H \"Authorization: Bearer SECRET\" -d '{\"force\": true}'`"
+          }
+        },
+        "import_yaml": {
+          "title": "Import from configuration.yaml & Packages",
+          "description": "Discovered **{discovered_count}** new `rest_command` action(s) ({discovered_commands}); **{skipped_count}** existing slug(s) skipped.\n\n`configuration.yaml` and package files are scanned strictly **read-only** and will not be modified.",
+          "data": {
+            "import_as_disabled": "Import commands as disabled (recommended for staged migration)"
+          },
+          "data_description": {
+            "import_as_disabled": "When enabled, imported commands are stored in RESTless without registering `rest_less.<slug>` actions or buttons until you review and enable each one."
+          }
+        },
+        "configure": {
+          "title": "Configure REST Command",
+          "description": "Configure the outbound HTTP request. `url`, `headers` values, and `payload` support Jinja2 templates (`{{ variable }}`) rendered from action call data.",
+          "data": {
+            "name": "Command Name",
+            "slug": "Action Slug (rest_less.<slug>)",
+            "enabled": "Enabled",
+            "method": "HTTP Method",
+            "url": "Target URL",
+            "auth_type": "Authentication Type",
+            "auth_username": "Basic Auth Username",
+            "auth_password": "Basic Auth Password",
+            "auth_token": "Bearer Token / API Key",
+            "auth_header_name": "API Key Header Name",
+            "headers": "Custom HTTP Headers",
+            "content_type": "Content-Type",
+            "payload": "Request Payload / Body",
+            "verify_ssl": "Verify SSL Certificate",
+            "timeout": "Timeout",
+            "create_button": "Create Dashboard Button Entity",
+            "test_before_save": "Run inline test request before saving"
+          },
+          "data_description": {
+            "name": "Friendly display name (for example, `Reboot Router`).",
+            "slug": "Optional custom slug for `rest_less.<slug>`. Defaults to a slugified version of the command name.",
+            "enabled": "When disabled, unregisters `rest_less.<slug>` and removes its optional button entity.",
+            "url": "Full `http://` or `https://` endpoint URL, or a Jinja2 template expression.",
+            "headers": "Key/value dictionary of extra HTTP headers. Header values support Jinja2 templates.",
+            "payload": "Optional request body. Validated as JSON when static and `Content-Type` is `application/json`.",
+            "verify_ssl": "Disable only for trusted local endpoints using self-signed TLS certificates.",
+            "create_button": "Exposes `button.rest_less_<slug>` with `last_status_code`, `last_duration_ms`, `last_triggered`, and `last_error` attributes.",
+            "test_before_save": "Executes the request once with empty template variables (`{}`) and previews the HTTP response before saving."
+          }
+        },
+        "test": {
+          "title": "Test Request Result — {command_name}",
+          "description": "**Method:** `{method}`  \n**HTTP Status:** `{status}`  \n**Duration:** `{duration_ms} ms`\n\n**Response Preview (first 500 chars):**\n```\n{response_preview}\n```",
+          "data": {
+            "next_action": "Next Step"
+          }
+        }
+      },
+      "error": {
+        "empty_name": "Command name is required.",
+        "empty_slug": "Action slug cannot be empty.",
+        "invalid_slug": "Action slug must contain letters, numbers, or underscores.",
+        "duplicate_slug": "Another RESTless command already uses this action slug.",
+        "invalid_method": "Unsupported HTTP method.",
+        "invalid_url": "Static URLs must begin with http:// or https:// and include a valid hostname.",
+        "invalid_template": "Invalid Jinja2 template syntax.",
+        "invalid_headers": "Headers must be a key/value object.",
+        "invalid_json": "Static payload is not valid JSON for Content-Type application/json.",
+        "invalid_timeout": "Timeout must be between 1 and 120 seconds.",
+        "invalid_curl": "Could not parse cURL command. Ensure it starts with `curl` and includes a valid HTTP/HTTPS URL."
+      },
+      "abort": {
+        "no_new_yaml_commands": "No new `rest_command` entries were found in `configuration.yaml` or `packages` ({skipped_count} already imported). `configuration.yaml` was not modified.",
+        "yaml_import_complete": "Imported {imported_count} REST command(s) as {state_label} ({skipped_count} existing skipped). Note: `configuration.yaml` and package files were not modified.",
+        "yaml_read_error": "Unable to read `configuration.yaml`. Check Home Assistant logs for YAML syntax errors."
+      }
+    }
+  }
+}
