@@ -35,7 +35,7 @@
             "curl_command": "cURL Command"
           },
           "data_description": {
-            "curl_command": "Example: `curl -X POST https://api.example.com/reboot -H \"Authorization: Bearer TOKEN\" -d \"force=true\"`"
+            "curl_command": "Paste a full cURL command with method, headers, authentication, and request body flags."
           }
         },
         "import_yaml": {
@@ -45,7 +45,7 @@
             "import_as_disabled": "Import commands as disabled (recommended for staged migration)"
           },
           "data_description": {
-            "import_as_disabled": "When enabled, imported commands are stored in RESTless without registering `rest_less.<slug>` actions or buttons until you review and enable each one."
+            "import_as_disabled": "When enabled, imported commands are stored in RESTless without registering `rest_less` actions or buttons until you review and enable each one."
           }
         },
         "configure": {
@@ -53,7 +53,7 @@
           "description": "Configure the outbound HTTP request. `url`, `headers` values, and `payload` support Jinja2 templates rendered from action call data.",
           "data": {
             "name": "Command Name",
-            "slug": "Action Slug (rest_less.<slug>)",
+            "slug": "Action Slug",
             "enabled": "Enabled",
             "method": "HTTP Method",
             "url": "Target URL",
@@ -72,13 +72,13 @@
           },
           "data_description": {
             "name": "Friendly display name (for example, `Reboot Router`).",
-            "slug": "Optional custom slug for `rest_less.<slug>`. Defaults to a slugified version of the command name.",
-            "enabled": "When disabled, unregisters `rest_less.<slug>` and removes its optional button entity.",
-            "url": "Full `http://` or `https://` endpoint URL, or a Jinja2 template expression.",
+            "slug": "Optional custom action slug under the `rest_less` domain (for example, `reboot_router`). Defaults to a slugified version of the command name.",
+            "enabled": "When disabled, unregisters the `rest_less` action and removes its optional button entity.",
+            "url": "Full HTTP or HTTPS endpoint URL, or a Jinja2 template expression.",
             "headers": "Key/value dictionary of extra HTTP headers. Header values support Jinja2 templates.",
             "payload": "Optional request body. Validated as JSON when static and `Content-Type` is `application/json`.",
             "verify_ssl": "Disable only for trusted local endpoints using self-signed TLS certificates.",
-            "create_button": "Exposes `button.rest_less_<slug>` with `last_status_code`, `last_duration_ms`, `last_triggered`, and `last_error` attributes.",
+            "create_button": "Exposes a diagnostic `button` entity (for example, `button.rest_less_reboot_router`) with `last_status_code`, `last_duration_ms`, `last_triggered`, and `last_error` attributes.",
             "test_before_save": "Executes the request once with no template variables and previews the HTTP response before saving."
           }
         },
@@ -96,7 +96,7 @@
         "invalid_slug": "Action slug must contain letters, numbers, or underscores.",
         "duplicate_slug": "Another RESTless command already uses this action slug.",
         "invalid_method": "Unsupported HTTP method.",
-        "invalid_url": "Static URLs must begin with http:// or https:// and include a valid hostname.",
+        "invalid_url": "Static URLs must use the HTTP or HTTPS scheme and include a valid hostname.",
         "invalid_template": "Invalid Jinja2 template syntax.",
         "invalid_headers": "Headers must be a key/value object.",
         "invalid_json": "Static payload is not valid JSON for Content-Type application/json.",

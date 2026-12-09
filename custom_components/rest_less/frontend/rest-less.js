@@ -11,7 +11,7 @@ const CARD_TAG = "rest-less";
 const EDITOR_TAG = `${CARD_TAG}-editor`;
 const INTEGRATION_DOMAIN = "rest_less";
 const CARD_TITLE = "RESTless Commands";
-const CARD_VERSION = "1.0.1";
+const CARD_VERSION = "1.0.2";
 const CARD_DESCRIPTION =
   "UI-managed outbound REST command console with live diagnostics and template variable triggers.";
 const CARD_PREFIX = "rest_less";

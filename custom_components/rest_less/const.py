@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "rest_less"
-VERSION: Final = "1.0.1"
+VERSION: Final = "1.0.2"
 CARD_SLUG: Final = "rest-less"
 
 HUB_UNIQUE_ID: Final = "rest_less_hub"
