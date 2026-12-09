@@ -4,7 +4,7 @@
   "target_type": "integration",
   "card_title": "RESTless Commands",
   "card_description": "UI-managed outbound REST command console with live diagnostics and template variable triggers.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "github_owner": "neural-tinker",
   "repo_name": "rest-less",
   "repo_url": "https://github.com/neural-tinker/rest-less",
@@ -20,61 +20,7 @@
       ]
     }
   ],
-  "extra_entities": {
-    "button.rest_less_notify_office": {
-      "state": "2026-12-09T18:40:12+00:00",
-      "attributes": {
-        "friendly_name": "Notify Office Webhook",
-        "method": "POST",
-        "auth_type": "bearer",
-        "url_display": "https://hooks.example.internal/v1/notify",
-        "last_triggered": "2026-12-09T18:40:12+00:00",
-        "last_status_code": 200,
-        "last_duration_ms": 14,
-        "last_error": null
-      }
-    },
-    "button.rest_less_ping_gateway": {
-      "state": "2026-12-09T18:41:05+00:00",
-      "attributes": {
-        "friendly_name": "Ping Edge Gateway",
-        "method": "GET",
-        "auth_type": "none",
-        "url_display": "https://gateway.example.internal/health",
-        "last_triggered": "2026-12-09T18:41:05+00:00",
-        "last_status_code": 200,
-        "last_duration_ms": 9,
-        "last_error": null
-      }
-    },
-    "button.rest_less_sync_inventory": {
-      "state": "2026-12-09T18:38:22+00:00",
-      "attributes": {
-        "friendly_name": "Sync Inventory API",
-        "method": "PUT",
-        "auth_type": "api_key",
-        "auth_header_name": "X-API-Key",
-        "url_display": "https://api.example.internal/inventory/sync",
-        "last_triggered": "2026-12-09T18:38:22+00:00",
-        "last_status_code": 429,
-        "last_duration_ms": 88,
-        "last_error": "Rate limit exceeded (retry after 30s)"
-      }
-    },
-    "button.rest_less_legacy_webhook": {
-      "state": "unavailable",
-      "attributes": {
-        "friendly_name": "Legacy Alert Cleanup",
-        "method": "DELETE",
-        "auth_type": "basic",
-        "url_display": "https://legacy.example.internal/alerts",
-        "last_triggered": null,
-        "last_status_code": null,
-        "last_duration_ms": null,
-        "last_error": null
-      }
-    }
-  },
+  "extra_entities": {},
   "services": {},
   "ws_commands": [
     "rest_less/get_state",

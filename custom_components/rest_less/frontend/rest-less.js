@@ -1,6 +1,6 @@
 /*!
  * RESTless Commands (rest-less)
- * @version 1.0.0
+ * @version 1.0.1
  * @author neural-tinker
  * @license MIT
  * Copyright (c) 2026 neural-tinker
@@ -11,7 +11,7 @@ const CARD_TAG = "rest-less";
 const EDITOR_TAG = `${CARD_TAG}-editor`;
 const INTEGRATION_DOMAIN = "rest_less";
 const CARD_TITLE = "RESTless Commands";
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.0.1";
 const CARD_DESCRIPTION =
   "UI-managed outbound REST command console with live diagnostics and template variable triggers.";
 const CARD_PREFIX = "rest_less";

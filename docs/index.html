@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RESTless Commands — Interactive Home Assistant Sandbox</title>
-  <meta name="description" content="Interactive static GitHub Pages sandbox for RESTless Commands (v1.0.0) with in-memory Home Assistant entities and simulated backend." />
+  <meta name="description" content="Interactive static GitHub Pages sandbox for RESTless Commands (v1.0.1) with in-memory Home Assistant entities and simulated backend." />
   <style>
     :root,
     html[data-ha-theme="light"] {
@@ -477,6 +477,86 @@
       word-break: break-word;
     }
 
+    .sbx-form-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .sbx-form-row-2 {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 6px;
+    }
+
+    .sbx-input,
+    .sbx-textarea {
+      width: 100%;
+      box-sizing: border-box;
+      border-radius: 7px;
+      border: 1px solid var(--sbx-chrome-border);
+      background: var(--ha-card-background);
+      color: var(--primary-text-color);
+      padding: 6px 8px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+
+    .sbx-textarea {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      resize: vertical;
+      min-height: 58px;
+    }
+
+    .sbx-hub-cmd-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 8px;
+      border-radius: 8px;
+      background: var(--sbx-code-bg);
+      border: 1px solid var(--sbx-chrome-border);
+    }
+
+    .sbx-hub-cmd-meta {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .sbx-hub-cmd-name {
+      font-size: 12px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .sbx-hub-cmd-sub {
+      font-size: 10.5px;
+      color: var(--secondary-text-color);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .sbx-hub-cmd-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .sbx-note {
+      font-size: 11px;
+      line-height: 1.4;
+      color: var(--secondary-text-color);
+    }
+
     @media (max-width: 960px) {
       .sbx-workspace {
         grid-template-columns: minmax(0, 1fr);
@@ -496,11 +576,11 @@
 <body>
   <header class="sbx-topbar">
     <div class="sbx-brand">
-      <span class="sbx-brand-icon" id="sbx-brand-icon" aria-hidden="true">HA</span>
+      <span class="sbx-brand-icon" id="sbx-brand-icon" aria-hidden="true">RL</span>
       <div class="sbx-title-wrap">
         <h1 class="sbx-title" id="sbx-title">RESTless Commands</h1>
-        <span class="sbx-pill" id="sbx-version-pill">v1.0.0</span>
-        <span class="sbx-pill" id="sbx-mode-pill" data-kind="integration">Static HA Sandbox</span>
+        <span class="sbx-pill" id="sbx-version-pill">v1.0.1</span>
+        <span class="sbx-pill" id="sbx-mode-pill" data-kind="integration">Offline Mock Demo</span>
       </div>
     </div>
 
@@ -510,7 +590,7 @@
         <select class="sbx-select" id="sbx-card-switcher" aria-label="Active Card Bundle"></select>
       </label>
 
-      <label class="sbx-ctrl-inline" id="sbx-user-switcher-wrap" hidden>
+      <label class="sbx-ctrl-inline" id="sbx-user-switcher-wrap">
         <span>User</span>
         <select class="sbx-select" id="sbx-user-switcher" data-sandbox-control="user-role" aria-label="Simulated Home Assistant User">
           <option value="admin">Alex (Admin)</option>
@@ -533,7 +613,7 @@
       </button>
 
       <button type="button" class="sbx-btn" id="sbx-sidebar-btn" data-sandbox-control="toggle-sidebar" aria-label="Toggle Sandbox Inspector Sidebar">
-        Inspector
+        Hub Controls
       </button>
 
       <button type="button" class="sbx-btn" id="sbx-reset-btn" data-variant="danger" data-sandbox-control="reset" aria-label="Reset Sandbox State">
@@ -566,26 +646,26 @@
       <div class="sbx-stage-mount" id="sbx-stage-mount" data-sandbox-role="stage-mount"></div>
     </section>
 
-    <aside class="sbx-sidebar" aria-label="Simulated Home Assistant Environment">
+    <aside class="sbx-sidebar" aria-label="Simulated RESTless Hub Controls">
       <div class="sbx-tabs" role="tablist">
-        <button type="button" class="sbx-tab" role="tab" data-tab="entities" aria-selected="true">
-          Fake Entities (5)
+        <button type="button" class="sbx-tab" role="tab" data-tab="hub" aria-selected="true" id="sbx-hub-tab-btn">
+          RESTless Hub
         </button>
-        <button type="button" class="sbx-tab" role="tab" data-tab="backend" aria-selected="false" id="sbx-backend-tab-btn">
-          Backend &amp; Config
+        <button type="button" class="sbx-tab" role="tab" data-tab="response" aria-selected="false" id="sbx-response-tab-btn">
+          Response
         </button>
         <button type="button" class="sbx-tab" role="tab" data-tab="logs" aria-selected="false">
           Call Log
         </button>
       </div>
 
-      <div class="sbx-tab-panel" data-panel="entities" data-active="true" id="sbx-entities-panel"></div>
+      <div class="sbx-tab-panel" data-panel="hub" data-active="true" id="sbx-hub-panel"></div>
 
-      <div class="sbx-tab-panel" data-panel="backend" data-active="false" id="sbx-backend-panel"></div>
+      <div class="sbx-tab-panel" data-panel="response" data-active="false" id="sbx-response-panel"></div>
 
       <div class="sbx-tab-panel" data-panel="logs" data-active="false">
         <div class="sbx-field-row">
-          <span>In-memory `hass` &amp; Python API calls</span>
+          <span>Simulated `rest_less` WS &amp; HTTP executions</span>
           <button type="button" class="sbx-chip" id="sbx-clear-log-btn">Clear</button>
         </div>
         <div class="sbx-log-list" id="sbx-log-list"></div>

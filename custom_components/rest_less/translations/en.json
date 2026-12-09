@@ -35,7 +35,7 @@
             "curl_command": "cURL Command"
           },
           "data_description": {
-            "curl_command": "Example: `curl -X POST https://api.example.com/reboot -H \"Authorization: Bearer SECRET\" -d '{\"force\": true}'`"
+            "curl_command": "Example: `curl -X POST https://api.example.com/reboot -H \"Authorization: Bearer TOKEN\" -d \"force=true\"`"
           }
         },
         "import_yaml": {
@@ -50,7 +50,7 @@
         },
         "configure": {
           "title": "Configure REST Command",
-          "description": "Configure the outbound HTTP request. `url`, `headers` values, and `payload` support Jinja2 templates (`{{ variable }}`) rendered from action call data.",
+          "description": "Configure the outbound HTTP request. `url`, `headers` values, and `payload` support Jinja2 templates rendered from action call data.",
           "data": {
             "name": "Command Name",
             "slug": "Action Slug (rest_less.<slug>)",
@@ -79,7 +79,7 @@
             "payload": "Optional request body. Validated as JSON when static and `Content-Type` is `application/json`.",
             "verify_ssl": "Disable only for trusted local endpoints using self-signed TLS certificates.",
             "create_button": "Exposes `button.rest_less_<slug>` with `last_status_code`, `last_duration_ms`, `last_triggered`, and `last_error` attributes.",
-            "test_before_save": "Executes the request once with empty template variables (`{}`) and previews the HTTP response before saving."
+            "test_before_save": "Executes the request once with no template variables and previews the HTTP response before saving."
           }
         },
         "test": {

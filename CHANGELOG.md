@@ -4,6 +4,12 @@ All notable changes to **RESTless Commands** (`rest-less` / `custom_components/r
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-09
+
+### Fixed
+- Removed literal `{...}` JSON/Jinja braces from `strings.json` and `translations/en.json` descriptions to satisfy Home Assistant `hassfest` placeholder identifier validation (`[a-zA-Z_][a-zA-Z0-9_]*`).
+- Customized the GitHub Pages interactive demo (`docs/`) for **RESTless**: removed the generic fake entities UI and added an offline in-memory `rest_less` mock backend with working **Run** triggers, Jinja2 variable substitution, **Response Inspector**, **Admin Control Lock** testing, and in-browser **Add Command** / **Import from cURL** controls.
+
 ## [1.0.0] - 2026-12-09
 
 ### Added

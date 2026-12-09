@@ -2360,8 +2360,403 @@ async function bootstrapSandbox() {
     if (userWrap) userWrap.hidden = false;
   }
 
+  // Offline in-memory RESTless mock backend (zero live internet requests)
+  class RestlessDemoBackend {
+    constructor(logFn) {
+      this.logFn = logFn || (() => {});
+      this.subscribers = new Set();
+      this.reset();
+    }
+
+    reset() {
+      this.revision = 1;
+      this.settings = { admin_control_only: false };
+      this.lastExecution = null;
+      this.commands = [
+        {
+          subentry_id: "sub_notify_office",
+          name: "Notify Office Webhook",
+          slug: "notify_office",
+          action: "rest_less.notify_office",
+          enabled: true,
+          method: "POST",
+          url_display: "https://hooks.demo.local/v1/notify?target={{ target }}",
+          auth_type: "bearer",
+          auth_header_name: "Authorization",
+          content_type: "application/json",
+          verify_ssl: true,
+          timeout: 10,
+          create_button: true,
+          button_entity_id: "button.rest_less_notify_office",
+          sim_status: 200,
+          diagnostics: {
+            last_triggered: new Date(Date.now() - 120000).toISOString(),
+            last_status_code: 200,
+            last_duration_ms: 14,
+            last_error: null,
+            last_response_preview: '{"ok": true, "delivered": true}',
+          },
+        },
+        {
+          subentry_id: "sub_ping_gateway",
+          name: "Ping Edge Gateway",
+          slug: "ping_gateway",
+          action: "rest_less.ping_gateway",
+          enabled: true,
+          method: "GET",
+          url_display: "https://gateway.demo.local/health",
+          auth_type: "none",
+          auth_header_name: "X-API-Key",
+          content_type: "application/json",
+          verify_ssl: true,
+          timeout: 5,
+          create_button: true,
+          button_entity_id: "button.rest_less_ping_gateway",
+          sim_status: 200,
+          diagnostics: {
+            last_triggered: new Date(Date.now() - 45000).toISOString(),
+            last_status_code: 200,
+            last_duration_ms: 9,
+            last_error: null,
+            last_response_preview: '{"status": "healthy", "uptime_s": 86412}',
+          },
+        },
+        {
+          subentry_id: "sub_sync_inventory",
+          name: "Sync Inventory API",
+          slug: "sync_inventory",
+          action: "rest_less.sync_inventory",
+          enabled: true,
+          method: "PUT",
+          url_display: "https://api.demo.local/inventory/sync",
+          auth_type: "api_key",
+          auth_header_name: "X-API-Key",
+          content_type: "application/json",
+          verify_ssl: true,
+          timeout: 15,
+          create_button: true,
+          button_entity_id: "button.rest_less_sync_inventory",
+          sim_status: 429,
+          diagnostics: {
+            last_triggered: new Date(Date.now() - 300000).toISOString(),
+            last_status_code: 429,
+            last_duration_ms: 88,
+            last_error: "HTTP 429: Rate limit exceeded (retry after 30s)",
+            last_response_preview: '{"error": "rate_limit_exceeded", "retry_after": 30}',
+          },
+        },
+        {
+          subentry_id: "sub_legacy_webhook",
+          name: "Legacy Alert Cleanup",
+          slug: "legacy_webhook",
+          action: "rest_less.legacy_webhook",
+          enabled: false,
+          method: "DELETE",
+          url_display: "https://legacy.demo.local/alerts",
+          auth_type: "basic",
+          auth_header_name: "Authorization",
+          content_type: "application/json",
+          verify_ssl: false,
+          timeout: 10,
+          create_button: false,
+          button_entity_id: null,
+          sim_status: 200,
+          diagnostics: {
+            last_triggered: null,
+            last_status_code: null,
+            last_duration_ms: null,
+            last_error: null,
+            last_response_preview: null,
+          },
+        },
+      ];
+      this.state = this.getStateForUser();
+      this._notifySubscribers();
+    }
+
+    _slugify(raw) {
+      return (
+        String(raw || "command")
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "_")
+          .replace(/^_+|_+$/g, "")
+          .slice(0, 40) || "command"
+      );
+    }
+
+    _renderTemplate(str, variables) {
+      const vars = variables && typeof variables === "object" ? variables : {};
+      return String(str || "").replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, key) => {
+        if (Object.prototype.hasOwnProperty.call(vars, key)) {
+          return String(vars[key]);
+        }
+        return `{{ ${key} }}`;
+      });
+    }
+
+    getStateForUser() {
+      const sorted = [...this.commands]
+        .sort((a, b) => Number(!a.enabled) - Number(!b.enabled) || a.name.localeCompare(b.name))
+        .map((c) => deepClone(c));
+      return {
+        entry_id: "rest_less_demo_hub",
+        title: "RESTless",
+        meta: { revision: this.revision },
+        settings: { admin_control_only: Boolean(this.settings.admin_control_only) },
+        commands: sorted,
+      };
+    }
+
+    subscribe(getUserFn, cb) {
+      const entry = { getUserFn, cb };
+      this.subscribers.add(entry);
+      try {
+        cb(this.getStateForUser());
+      } catch (_) {}
+      return () => {
+        this.subscribers.delete(entry);
+      };
+    }
+
+    _notifySubscribers() {
+      this.state = this.getStateForUser();
+      for (const sub of this.subscribers) {
+        try {
+          sub.cb(this.getStateForUser());
+        } catch (_) {}
+      }
+    }
+
+    resolveSignedMediaUrl(url) {
+      return url;
+    }
+
+    async mutate(user, action, payload = {}) {
+      const isAdmin = Boolean(user && user.is_admin);
+      const act = String(action || "");
+
+      if (act === "set_admin_control_only") {
+        if (!isAdmin) {
+          throw new Error("Only Home Assistant administrators can modify admin_control_only.");
+        }
+        this.settings.admin_control_only = Boolean(payload.admin_control_only);
+        this.revision += 1;
+        this._notifySubscribers();
+        return { state: this.getStateForUser(), meta: { revision: this.revision } };
+      }
+
+      if (act === "trigger_command") {
+        if (this.settings.admin_control_only && !isAdmin) {
+          throw new Error("Administrator control lock is enabled for RESTless commands.");
+        }
+        const targetSlug = String(payload.slug || "").trim();
+        const targetSubId = String(payload.subentry_id || "").trim();
+        const cmd = this.commands.find(
+          (c) => (targetSubId && c.subentry_id === targetSubId) || (targetSlug && c.slug === targetSlug)
+        );
+        if (!cmd) {
+          throw new Error(`RESTless command '${targetSlug || targetSubId}' was not found.`);
+        }
+        if (!cmd.enabled) {
+          throw new Error(`RESTless command '${cmd.name}' is currently disabled.`);
+        }
+
+        const variables =
+          payload.variables && typeof payload.variables === "object" ? deepClone(payload.variables) : {};
+        const simDelay = 120 + Math.floor(Math.random() * 110);
+        await new Promise((r) => setTimeout(r, simDelay));
+
+        const renderedUrl = this._renderTemplate(cmd.url_display, variables);
+        const status = Number(cmd.sim_status || 200);
+        const ts = nowIso();
+        let responseJson = null;
+        let lastError = null;
+
+        if (status >= 200 && status < 300) {
+          responseJson = {
+            ok: true,
+            simulated: true,
+            action: cmd.action,
+            method: cmd.method,
+            url: renderedUrl,
+            variables,
+            timestamp: ts,
+          };
+        } else if (status === 429) {
+          responseJson = {
+            ok: false,
+            error: "rate_limit_exceeded",
+            retry_after: 30,
+            simulated: true,
+          };
+          lastError = "HTTP 429: Rate limit exceeded (retry after 30s)";
+        } else if (status === 400) {
+          responseJson = {
+            ok: false,
+            error: "bad_request",
+            message: "Simulated 400 validation error",
+            simulated: true,
+          };
+          lastError = "HTTP 400: Bad Request (simulated)";
+        } else {
+          responseJson = {
+            ok: false,
+            error: "upstream_error",
+            message: `Simulated HTTP ${status} response`,
+            simulated: true,
+          };
+          lastError = `HTTP ${status}: Upstream error (simulated)`;
+        }
+
+        const content = JSON.stringify(responseJson, null, 2);
+        cmd.diagnostics = {
+          last_triggered: ts,
+          last_status_code: status,
+          last_duration_ms: simDelay,
+          last_error: lastError,
+          last_response_preview: content.slice(0, 500),
+        };
+        this.lastExecution = {
+          action: cmd.action,
+          name: cmd.name,
+          method: cmd.method,
+          rendered_url: renderedUrl,
+          auth_type: cmd.auth_type,
+          variables,
+          duration_ms: simDelay,
+          timestamp: ts,
+          user: user?.name || "Admin",
+          response: {
+            status,
+            content,
+            json: responseJson,
+          },
+        };
+        this.revision += 1;
+        this._notifySubscribers();
+        this.logFn(
+          "Mock HTTP",
+          `${cmd.method} ${renderedUrl} -> HTTP ${status} (${simDelay} ms, offline)`
+        );
+        return {
+          response: this.lastExecution.response,
+          state: this.getStateForUser(),
+          meta: { revision: this.revision },
+        };
+      }
+
+      throw new Error(`Unsupported action '${act}'.`);
+    }
+
+    addCommand({ name, method, url, auth_type, sim_status }) {
+      const cleanName = String(name || "").trim() || "Custom Webhook";
+      let baseSlug = this._slugify(cleanName);
+      let slug = baseSlug;
+      let idx = 2;
+      while (this.commands.some((c) => c.slug === slug)) {
+        slug = `${baseSlug}_${idx++}`;
+      }
+      const cmd = {
+        subentry_id: `sub_${slug}_${Date.now().toString(36)}`,
+        name: cleanName,
+        slug,
+        action: `rest_less.${slug}`,
+        enabled: true,
+        method: String(method || "POST").toUpperCase(),
+        url_display: String(url || "https://api.demo.local/action").trim(),
+        auth_type: String(auth_type || "none"),
+        auth_header_name: "X-API-Key",
+        content_type: "application/json",
+        verify_ssl: true,
+        timeout: 10,
+        create_button: true,
+        button_entity_id: `button.rest_less_${slug}`,
+        sim_status: Number(sim_status || 200),
+        diagnostics: {
+          last_triggered: null,
+          last_status_code: null,
+          last_duration_ms: null,
+          last_error: null,
+          last_response_preview: null,
+        },
+      };
+      this.commands.unshift(cmd);
+      this.revision += 1;
+      this._notifySubscribers();
+      this.logFn("Hub Add", `Registered ${cmd.action} (${cmd.method} ${cmd.url_display})`);
+      return cmd;
+    }
+
+    importFromCurl(rawCurl) {
+      const normalized = String(rawCurl || "").replace(/\\\r?\n/g, " ").trim();
+      if (!normalized || !/^curl\b/i.test(normalized)) {
+        throw new Error("Command must start with 'curl' and include an HTTP/HTTPS URL.");
+      }
+      const methodMatch = normalized.match(/(?:-X|--request)\s+["']?([A-Za-z]+)["']?/);
+      const hasData = /(?:^|\s)(?:-d|--data|--data-raw|--data-binary)\s+/.test(normalized);
+      const method = (methodMatch ? methodMatch[1] : hasData ? "POST" : "GET").toUpperCase();
+      const urlMatch = normalized.match(/https?:\/\/[^\s"'\\]+/i);
+      if (!urlMatch) {
+        throw new Error("No valid http:// or https:// URL found in cURL command.");
+      }
+      const url = urlMatch[0];
+      let auth_type = "none";
+      if (/Authorization:\s*Bearer\b/i.test(normalized)) auth_type = "bearer";
+      else if (/(?:^|\s)(?:-u|--user)\s+/.test(normalized) || /Authorization:\s*Basic\b/i.test(normalized)) auth_type = "basic";
+      else if (/X-API-Key:/i.test(normalized)) auth_type = "api_key";
+
+      let derivedName = "Imported cURL Command";
+      try {
+        const parsed = new URL(url);
+        const seg = parsed.pathname.split("/").filter(Boolean).pop() || parsed.hostname;
+        derivedName = `${method} ${seg.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}`;
+      } catch (_) {}
+
+      return this.addCommand({
+        name: derivedName,
+        method,
+        url,
+        auth_type,
+        sim_status: 200,
+      });
+    }
+
+    toggleEnabled(subentryId) {
+      const cmd = this.commands.find((c) => c.subentry_id === subentryId);
+      if (!cmd) return;
+      cmd.enabled = !cmd.enabled;
+      this.revision += 1;
+      this._notifySubscribers();
+      this.logFn("Hub Toggle", `${cmd.action} -> ${cmd.enabled ? "Enabled" : "Disabled"}`);
+    }
+
+    cycleSimStatus(subentryId) {
+      const cmd = this.commands.find((c) => c.subentry_id === subentryId);
+      if (!cmd) return;
+      const cycle = [200, 201, 400, 429, 500];
+      const idx = cycle.indexOf(Number(cmd.sim_status || 200));
+      cmd.sim_status = cycle[(idx + 1) % cycle.length];
+      this.revision += 1;
+      this._notifySubscribers();
+      this.logFn("Mock Status", `${cmd.action} next run will simulate HTTP ${cmd.sim_status}`);
+    }
+
+    deleteCommand(subentryId) {
+      const idx = this.commands.findIndex((c) => c.subentry_id === subentryId);
+      if (idx < 0) return;
+      const [removed] = this.commands.splice(idx, 1);
+      this.revision += 1;
+      this._notifySubscribers();
+      this.logFn("Hub Delete", `Removed ${removed.action}`);
+    }
+  }
+
   // Initialize Fake Python Backend if integration
-  const pyBackend = isIntegration ? new FakePythonIntegrationBackend(cfg, pushLog) : null;
+  const pyBackend = isIntegration
+    ? domain === "rest_less"
+      ? new RestlessDemoBackend(pushLog)
+      : new FakePythonIntegrationBackend(cfg, pushLog)
+    : null;
 
   // Intercept window.fetch for `/api/<domain>/image` so direct `fetch()` calls in cards work on GH Pages
   if (isIntegration && pyBackend) {
@@ -2483,7 +2878,12 @@ async function bootstrapSandbox() {
       }
       if (wsType === `${domain}/mutate`) {
         try {
-          const res = pyBackend.mutate(getActiveUser(), msg.action, msg.payload || {}, msg.op_id || null);
+          const res = await pyBackend.mutate(
+            getActiveUser(),
+            msg.action,
+            msg.payload || {},
+            msg.op_id || null
+          );
           renderBackendInspector();
           pushLog("WS OK", `${msg.action || "mutate"} -> rev ${res?.meta?.revision ?? "?"}`);
           return res;
@@ -3164,63 +3564,172 @@ async function bootstrapSandbox() {
   }
 
   function renderBackendInspector() {
-    const panel = document.getElementById("sbx-backend-panel");
-    if (!panel) return;
-    const activeCfg = activeCardConfigs[activeCardTag] || {};
+    const hubPanel = document.getElementById("sbx-hub-panel");
+    const responsePanel = document.getElementById("sbx-response-panel");
 
-    if (isIntegration && pyBackend) {
-      const domainSvcs = Object.keys(cfg.services?.[domain] || {});
-      const wsCmds = cfg.ws_commands || [`${domain}/get_state`, `${domain}/subscribe`, `${domain}/mutate`];
-      panel.innerHTML = `
+    if (domain === "rest_less" && pyBackend && hubPanel) {
+      const snap = pyBackend.getStateForUser();
+      const cmds = snap.commands || [];
+      const lockOn = Boolean(snap.settings?.admin_control_only);
+
+      hubPanel.innerHTML = `
         <div class="sbx-entity-box">
           <div class="sbx-entity-head">
-            <div class="sbx-entity-name">Simulated Python Integration (\`${domain}\`)</div>
-            <span class="sbx-state-badge">rev ${pyBackend.state.revision || 1}</span>
+            <div class="sbx-entity-name">Offline Mock Server</div>
+            <span class="sbx-state-badge">${cmds.filter((c) => c.enabled).length} Active / ${cmds.length} Total</span>
           </div>
-          <div class="sbx-entity-id">Active WS: ${wsCmds.join(", ")}</div>
-          ${
-            domainSvcs.length > 0
-              ? `<div class="sbx-chip-row">${domainSvcs
-                  .map(
-                    (svc) =>
-                      `<button type="button" class="sbx-chip" data-run-svc="${svc}">${domain}.${svc}</button>`
-                  )
-                  .join("")}</div>`
-              : ""
-          }
-          <pre class="sbx-code" data-sandbox-role="integration-store-json">${JSON.stringify(
-            pyBackend.state,
-            null,
-            2
-          )}</pre>
+          <div class="sbx-note">
+            Click <strong>Run</strong> on any command in the card to simulate an outbound HTTP call locally (zero live internet requests). Switch <strong>User</strong> above to test <strong>Admin Control Lock</strong> (${lockOn ? "ON" : "OFF"}).
+          </div>
         </div>
+
         <div class="sbx-entity-box">
-          <div class="sbx-entity-name">Active Card Config (\`custom:${activeCardTag}\`)</div>
-          <pre class="sbx-code">${JSON.stringify(activeCfg, null, 2)}</pre>
+          <div class="sbx-entity-head">
+            <div class="sbx-entity-name">Configured Subentries</div>
+            <span class="sbx-state-badge">rev ${pyBackend.revision || 1}</span>
+          </div>
+          <div class="sbx-form-grid" id="sbx-rl-cmd-list">
+            ${
+              cmds.length === 0
+                ? `<div class="sbx-note">No commands configured. Add one below or import a cURL command.</div>`
+                : cmds
+                    .map(
+                      (c) => `
+                  <div class="sbx-hub-cmd-row" data-sub-id="${escapeSandboxHtml(c.subentry_id)}">
+                    <div class="sbx-hub-cmd-meta">
+                      <span class="sbx-hub-cmd-name">${escapeSandboxHtml(c.method)} · ${escapeSandboxHtml(c.name)}</span>
+                      <span class="sbx-hub-cmd-sub">${escapeSandboxHtml(c.action)} · mock ${c.sim_status || 200}</span>
+                    </div>
+                    <div class="sbx-hub-cmd-actions">
+                      <button type="button" class="sbx-chip" data-rl-act="status" data-sub-id="${escapeSandboxHtml(c.subentry_id)}" title="Cycle simulated HTTP status">HTTP ${c.sim_status || 200}</button>
+                      <button type="button" class="sbx-chip" data-rl-act="toggle" data-sub-id="${escapeSandboxHtml(c.subentry_id)}" data-active="${c.enabled}">${c.enabled ? "On" : "Off"}</button>
+                      <button type="button" class="sbx-chip" data-rl-act="delete" data-sub-id="${escapeSandboxHtml(c.subentry_id)}" title="Remove command">×</button>
+                    </div>
+                  </div>`
+                    )
+                    .join("")
+            }
+          </div>
+        </div>
+
+        <div class="sbx-entity-box">
+          <div class="sbx-entity-name">Add Mock Command</div>
+          <form class="sbx-form-grid" id="sbx-rl-add-form">
+            <input type="text" class="sbx-input" id="sbx-rl-name" placeholder="Command name (e.g. Restart NAS)" required />
+            <div class="sbx-form-row-2">
+              <select class="sbx-select" id="sbx-rl-method" aria-label="HTTP Method">
+                <option value="POST">POST</option>
+                <option value="GET">GET</option>
+                <option value="PUT">PUT</option>
+                <option value="PATCH">PATCH</option>
+                <option value="DELETE">DELETE</option>
+              </select>
+              <select class="sbx-select" id="sbx-rl-status" aria-label="Simulated HTTP Status">
+                <option value="200">Mock HTTP 200</option>
+                <option value="201">Mock HTTP 201</option>
+                <option value="400">Mock HTTP 400</option>
+                <option value="429">Mock HTTP 429</option>
+                <option value="500">Mock HTTP 500</option>
+              </select>
+            </div>
+            <input type="text" class="sbx-input" id="sbx-rl-url" value="https://api.demo.local/v1/trigger?room={{ room }}" placeholder="Mock URL" />
+            <div class="sbx-form-row-2">
+              <select class="sbx-select" id="sbx-rl-auth" aria-label="Auth Type">
+                <option value="bearer">Bearer Token</option>
+                <option value="none">No Auth</option>
+                <option value="api_key">X-API-Key</option>
+                <option value="basic">Basic Auth</option>
+              </select>
+              <button type="submit" class="sbx-btn" data-variant="primary">Add Command</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="sbx-entity-box">
+          <div class="sbx-entity-head">
+            <div class="sbx-entity-name">Import from cURL</div>
+            <button type="button" class="sbx-chip" id="sbx-rl-curl-sample">Load Example</button>
+          </div>
+          <div class="sbx-form-grid">
+            <textarea class="sbx-textarea" id="sbx-rl-curl-input" placeholder='curl -X POST https://api.demo.local/reboot -H "Authorization: Bearer demo" -d "force=true"'></textarea>
+            <div class="sbx-field-row">
+              <span class="sbx-note" id="sbx-rl-curl-msg">Parses -X, -H, -u, -d, and URL offline.</span>
+              <button type="button" class="sbx-btn" id="sbx-rl-curl-btn">Import</button>
+            </div>
+          </div>
         </div>
       `;
-      for (const btn of panel.querySelectorAll("[data-run-svc]")) {
+
+      for (const btn of hubPanel.querySelectorAll("[data-rl-act]")) {
         btn.addEventListener("click", () => {
-          handleServiceCall(domain, btn.dataset.runSvc, {});
+          const id = btn.dataset.subId;
+          const act = btn.dataset.rlAct;
+          if (act === "toggle") pyBackend.toggleEnabled(id);
+          else if (act === "status") pyBackend.cycleSimStatus(id);
+          else if (act === "delete") pyBackend.deleteCommand(id);
+          renderBackendInspector();
         });
       }
-    } else {
-      const gridOpts = typeof cardEl?.getGridOptions === "function" ? cardEl.getGridOptions() : null;
-      const cardSize = typeof cardEl?.getCardSize === "function" ? cardEl.getCardSize() : null;
-      panel.innerHTML = `
-        <div class="sbx-entity-box">
-          <div class="sbx-entity-head">
-            <div class="sbx-entity-name">Card Config (\`custom:${activeCardTag}\`)</div>
-            <span class="sbx-state-badge">Size: ${cardSize ?? "?"}</span>
+
+      hubPanel.querySelector("#sbx-rl-add-form")?.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        pyBackend.addCommand({
+          name: hubPanel.querySelector("#sbx-rl-name")?.value,
+          method: hubPanel.querySelector("#sbx-rl-method")?.value,
+          url: hubPanel.querySelector("#sbx-rl-url")?.value,
+          auth_type: hubPanel.querySelector("#sbx-rl-auth")?.value,
+          sim_status: Number(hubPanel.querySelector("#sbx-rl-status")?.value || 200),
+        });
+        renderBackendInspector();
+      });
+
+      hubPanel.querySelector("#sbx-rl-curl-sample")?.addEventListener("click", () => {
+        const ta = hubPanel.querySelector("#sbx-rl-curl-input");
+        if (ta) {
+          ta.value =
+            'curl -X POST https://router.demo.local/api/reboot -H "Authorization: Bearer demo-token" -d "force=true"';
+        }
+      });
+
+      hubPanel.querySelector("#sbx-rl-curl-btn")?.addEventListener("click", () => {
+        const ta = hubPanel.querySelector("#sbx-rl-curl-input");
+        const msgEl = hubPanel.querySelector("#sbx-rl-curl-msg");
+        try {
+          const added = pyBackend.importFromCurl(ta?.value || "");
+          renderBackendInspector();
+          const refreshedMsg = document.getElementById("sbx-rl-curl-msg");
+          if (refreshedMsg) refreshedMsg.textContent = `Imported ${added.action}!`;
+        } catch (err) {
+          if (msgEl) msgEl.textContent = err?.message || "Invalid cURL command.";
+        }
+      });
+    }
+
+    if (responsePanel) {
+      const exec = pyBackend?.lastExecution;
+      if (!exec) {
+        responsePanel.innerHTML = `
+          <div class="sbx-entity-box">
+            <div class="sbx-entity-name">Simulated ServiceResponse</div>
+            <div class="sbx-note">
+              No command has been executed yet in this session. Enter optional JSON variables (e.g. <code>{"target": "office"}</code>) in the card and click <strong>Run</strong> to inspect the simulated HTTP response payload here.
+            </div>
           </div>
-          ${
-            gridOpts
-              ? `<div class="sbx-entity-id">getGridOptions(): ${JSON.stringify(gridOpts)}</div>`
-              : ""
-          }
-          <pre class="sbx-code">${JSON.stringify(activeCfg, null, 2)}</pre>
-        </div>
-      `;
+        `;
+      } else {
+        responsePanel.innerHTML = `
+          <div class="sbx-entity-box">
+            <div class="sbx-entity-head">
+              <div class="sbx-entity-name">${escapeSandboxHtml(exec.method)} · ${escapeSandboxHtml(exec.name)}</div>
+              <span class="sbx-state-badge">HTTP ${exec.response.status} · ${exec.duration_ms} ms</span>
+            </div>
+            <div class="sbx-entity-id">${escapeSandboxHtml(exec.action)} (by ${escapeSandboxHtml(exec.user)})</div>
+            <div class="sbx-note"><strong>Rendered URL:</strong> <code>${escapeSandboxHtml(exec.rendered_url)}</code></div>
+            <div class="sbx-note"><strong>Template Variables:</strong> <code>${escapeSandboxHtml(JSON.stringify(exec.variables))}</code></div>
+            <pre class="sbx-code" data-sandbox-role="restless-last-response">${escapeSandboxHtml(JSON.stringify(exec.response, null, 2))}</pre>
+          </div>
+        `;
+      }
     }
   }
 
@@ -3269,6 +3778,7 @@ async function bootstrapSandbox() {
     pushLog("Auth Switch", `${getActiveUser().name} (is_admin=${getActiveUser().is_admin})`);
     pushHassToMountedElements();
     if (pyBackend) pyBackend._notifySubscribers();
+    renderBackendInspector();
   });
 
   document.getElementById("sbx-reset-btn")?.addEventListener("click", () => {
@@ -3285,8 +3795,9 @@ async function bootstrapSandbox() {
     if (pyBackend) pyBackend.reset();
     pushHassToMountedElements();
     renderEntitiesPanel();
+    renderBackendInspector();
     mountStage();
-    pushLog("Reset", "Restored default in-memory entities & card state");
+    pushLog("Reset", "Restored default RESTless mock commands & card state");
   });
 
   window.__FORGE_SANDBOX__ = {
@@ -3305,6 +3816,7 @@ async function bootstrapSandbox() {
       if (sel) sel.value = activeUserRole;
       pushHassToMountedElements();
       if (pyBackend) pyBackend._notifySubscribers();
+      renderBackendInspector();
     },
     switchTheme(theme) {
       activeTheme = theme === "light" ? "light" : "dark";
@@ -3318,6 +3830,7 @@ async function bootstrapSandbox() {
   };
 
   renderEntitiesPanel();
+  renderBackendInspector();
   mountStage();
   window.__FORGE_SANDBOX__.ready = true;
   document.body.dataset.sandboxReady = "true";
