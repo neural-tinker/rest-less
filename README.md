@@ -11,8 +11,6 @@ UI-managed outbound REST command console with live diagnostics and template vari
 ![RESTless Commands Preview](https://raw.githubusercontent.com/neural-tinker/rest-less/main/dist/rest-less-story.gif)
 
 > **Try It Live in Your Browser (No Install Required):** Open the [**Interactive GitHub Pages Sandbox**](https://neural-tinker.github.io/rest-less/) to test **RESTless Commands**, Admin vs. Non-Admin household user roles, simulated backend interactions, and Light/Dark themes right in your browser.
->
-> **Full Live-Action Walkthrough Video:** Watch interactive workflows and live state transitions in [`rest-less-story.mp4`](https://raw.githubusercontent.com/neural-tinker/rest-less/main/dist/rest-less-story.mp4).
 
 ---
 
