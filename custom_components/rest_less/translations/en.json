@@ -3,12 +3,32 @@
     "step": {
       "user": {
         "title": "Set up RESTless",
-        "description": "Create the **RESTless** hub to manage outbound HTTP REST commands from **Settings -> Devices & Services** without editing `configuration.yaml` or restarting Home Assistant."
+        "description": "Create the **RESTless** hub to manage outbound HTTP REST commands from **Settings -> Devices & Services** without editing `configuration.yaml` or restarting Home Assistant.",
+        "data": {
+          "allow_local_file_bodies": "Allow local file bodies (rest_less_files)"
+        },
+        "data_description": {
+          "allow_local_file_bodies": "Read `@`-prefixed request bodies (for example, `@weekend.ax` or `@awtrix/weekend.ax`) as raw bytes exclusively from relative paths inside your Home Assistant configuration directory's `rest_less_files` folder (1 MB max)."
+        }
       }
     },
     "abort": {
       "already_configured": "RESTless is already configured.",
       "single_instance_allowed": "Only a single RESTless hub instance is needed. Add individual commands under the existing RESTless integration entry."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "RESTless Settings",
+        "description": "Configure hub-level security and local file-body options for **RESTless**.",
+        "data": {
+          "allow_local_file_bodies": "Allow local file bodies (rest_less_files)"
+        },
+        "data_description": {
+          "allow_local_file_bodies": "When enabled, creates the `rest_less_files` folder inside your Home Assistant configuration directory and allows `@`-prefixed request bodies (for example, `@weekend.ax`) to read raw bytes from relative paths inside `rest_less_files` (1 MB max)."
+        }
+      }
     }
   },
   "config_subentries": {
@@ -30,7 +50,7 @@
         },
         "curl": {
           "title": "Import Command from cURL",
-          "description": "Paste a `curl` command (single-line or multi-line with `\\` continuations). Flags like `-X`, `-H`, `-u`, `-d`, `-k`, and `-m` are automatically mapped into the editor.",
+          "description": "Paste a `curl` command (single-line or multi-line with `\\` continuations). Flags like `-X`, `-H`, `-u`, `-d`, `--data-binary`, `-k`, and `-m` are automatically mapped into the editor.",
           "data": {
             "curl_command": "cURL Command"
           },
@@ -76,7 +96,7 @@
             "enabled": "When disabled, unregisters the `rest_less` action and removes its optional button entity.",
             "url": "Full HTTP or HTTPS endpoint URL, or a Jinja2 template expression.",
             "headers": "Key/value dictionary of extra HTTP headers. Header values support Jinja2 templates.",
-            "payload": "Optional request body. Validated as JSON when static and `Content-Type` is `application/json`.",
+            "payload": "Optional request body. Validated as JSON when static and `Content-Type` is `application/json`. Prefix with `@` (for example, `@weekend.ax`) to send raw file bytes from `rest_less_files` when local file bodies are enabled.",
             "verify_ssl": "Disable only for trusted local endpoints using self-signed TLS certificates.",
             "create_button": "Exposes a diagnostic `button` entity (for example, `button.rest_less_reboot_router`) with `last_status_code`, `last_duration_ms`, `last_triggered`, and `last_error` attributes.",
             "test_before_save": "Executes the request once with no template variables and previews the HTTP response before saving."

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "rest_less"
-VERSION: Final = "1.0.2"
+VERSION: Final = "1.0.3"
 CARD_SLUG: Final = "rest-less"
 
 HUB_UNIQUE_ID: Final = "rest_less_hub"
@@ -43,6 +43,8 @@ CONF_TEST_NEXT_ACTION: Final = "next_action"
 
 # Hub option keys
 CONF_ADMIN_CONTROL_ONLY: Final = "admin_control_only"
+CONF_ALLOW_LOCAL_FILE_BODIES: Final = "allow_local_file_bodies"
+LOCAL_FILES_DIR_NAME: Final = "rest_less_files"
 
 # HTTP methods
 HTTP_METHODS: Final[tuple[str, ...]] = (
@@ -76,6 +78,7 @@ CONTENT_TYPE_PRESETS: Final[tuple[str, ...]] = (
 )
 
 # Defaults & bounds
+DEFAULT_ALLOW_LOCAL_FILE_BODIES: Final = False
 DEFAULT_ENABLED: Final = True
 DEFAULT_METHOD: Final = "POST"
 DEFAULT_AUTH_TYPE: Final = AUTH_NONE
@@ -88,6 +91,7 @@ MAX_TIMEOUT: Final = 120
 DEFAULT_CREATE_BUTTON: Final = True
 DEFAULT_IMPORT_AS_DISABLED: Final = True
 
+MAX_LOCAL_FILE_BYTES: Final = 1_048_576
 MAX_ERROR_LENGTH: Final = 255
 TEST_PREVIEW_MAX_CHARS: Final = 500
 

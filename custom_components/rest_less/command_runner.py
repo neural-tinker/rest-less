@@ -54,6 +54,7 @@ from .const import (
     SIGNAL_DIAG_PREFIX,
     TEST_PREVIEW_MAX_CHARS,
 )
+from .file_loader import async_load_local_file_body
 
 _URL_USERINFO_RE = re.compile(r"(https?://)([^/\s:@]+):([^/\s@]+)@")
 _BEARER_TOKEN_RE = re.compile(r"(Bearer\s+)[^\s\"',;]+", flags=re.IGNORECASE)
@@ -283,8 +284,15 @@ async def _async_run_http_request(
                 else:
                     basic_auth = aiohttp.BasicAuth(username, password)
 
+        if rendered_payload.startswith("@"):
+            body_bytes: bytes | None = await async_load_local_file_body(
+                hass,
+                rendered_payload,
+            )
+        else:
+            body_bytes = rendered_payload.encode("utf-8") if rendered_payload else None
+
         session = async_get_clientsession(hass, verify_ssl=verify_ssl)
-        body_bytes = rendered_payload.encode("utf-8") if rendered_payload else None
 
         async with asyncio.timeout(timeout_sec):
             async with session.request(
@@ -354,7 +362,7 @@ async def _async_run_http_request(
         )
         raise HomeAssistantError(f"RESTless command '{slug}' timed out: {msg}") from err
 
-    except (aiohttp.ClientError, TemplateError, ValueError) as err:
+    except (HomeAssistantError, aiohttp.ClientError, TemplateError, ValueError) as err:
         duration_ms = max(0, int(round((time.perf_counter() - started) * 1000)))
         raw_err = str(err).strip() or err.__class__.__name__
         msg = scrub_secrets(raw_err, config, max_length=MAX_ERROR_LENGTH)

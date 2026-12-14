@@ -1,3 +1,2 @@
-# Dynamic actions (`rest_less.<slug>`) are registered per enabled command subentry at runtime
-# with Automation UI metadata provided via `async_set_service_schema`.
+# Dynamic actions are registered per runtime config entry/subentry.
 {}

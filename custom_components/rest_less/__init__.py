@@ -38,6 +38,7 @@ from .const import (
     STATIC_URL_BASE,
     SUBENTRY_TYPE_COMMAND,
 )
+from .file_loader import async_ensure_local_files_dir, is_local_file_bodies_enabled
 from .websocket_api import async_register_websocket_commands
 
 PLATFORMS: list[Platform] = [Platform.BUTTON]
@@ -254,6 +255,8 @@ async def async_reconcile_subentries(
 
 async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reconcile services and button entities whenever subentries or options change."""
+    if is_local_file_bodies_enabled(hass, entry):
+        await async_ensure_local_files_dir(hass)
     await async_reconcile_subentries(hass, entry)
 
 
@@ -266,6 +269,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up RESTless from the parent UI config entry."""
     await _async_ensure_frontend_and_ws(hass)
+
+    if is_local_file_bodies_enabled(hass, entry):
+        await async_ensure_local_files_dir(hass)
 
     runtime = RestlessRuntimeData(entry=entry)
     entry.runtime_data = runtime

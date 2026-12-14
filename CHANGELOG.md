@@ -4,6 +4,14 @@ All notable changes to **RESTless Commands** (`rest-less` / `custom_components/r
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3] - 2026-12-14
+
+### Added
+- Opt-in sandboxed local file-body uploads (`allow_local_file_bodies`, default `false`) via `file_loader.py`: renders Jinja2 templates first, resolves relative non-hidden `@` paths strictly inside `<config>/rest_less_files` (`1 MB` max, symlink-contained), and sends exact raw bytes (`read_bytes()`) with `\n` line endings preserved.
+- Hub-level `RestlessOptionsFlow` (**Settings → Devices & Services → RESTless → Configure**) and HA-admin-only **Allow local file bodies (`rest_less_files`)** toggle in `<rest-less-editor>` / Live Settings Gear drawer synced via `rest_less/mutate` (`set_allow_local_file_bodies`).
+- cURL importer (`curl_parser.py`) preservation of `--data-binary "@..."` and `-d "@..."` references.
+- Updated tailored GitHub Pages offline demo (`docs/`) to simulate `allow_local_file_bodies` and `@awtrix/{{ script_name }}.ax` local file-body execution.
+
 ## [1.0.2] - 2026-12-09
 
 ### Fixed

@@ -2370,7 +2370,7 @@ async function bootstrapSandbox() {
 
     reset() {
       this.revision = 1;
-      this.settings = { admin_control_only: false };
+      this.settings = { admin_control_only: false, allow_local_file_bodies: false };
       this.lastExecution = null;
       this.commands = [
         {
@@ -2419,6 +2419,31 @@ async function bootstrapSandbox() {
             last_duration_ms: 9,
             last_error: null,
             last_response_preview: '{"status": "healthy", "uptime_s": 86412}',
+          },
+        },
+        {
+          subentry_id: "sub_push_awtrix_script",
+          name: "Push AWTRIX Script (@file)",
+          slug: "push_awtrix_script",
+          action: "rest_less.push_awtrix_script",
+          enabled: true,
+          method: "PUT",
+          url_display: "http://awtrix.demo.local/api/rx",
+          payload_template: "@awtrix/{{ script_name }}.ax",
+          auth_type: "none",
+          auth_header_name: "X-API-Key",
+          content_type: "text/plain",
+          verify_ssl: true,
+          timeout: 10,
+          create_button: true,
+          button_entity_id: "button.rest_less_push_awtrix_script",
+          sim_status: 200,
+          diagnostics: {
+            last_triggered: null,
+            last_status_code: null,
+            last_duration_ms: null,
+            last_error: null,
+            last_response_preview: null,
           },
         },
         {
@@ -2502,7 +2527,10 @@ async function bootstrapSandbox() {
         entry_id: "rest_less_demo_hub",
         title: "RESTless",
         meta: { revision: this.revision },
-        settings: { admin_control_only: Boolean(this.settings.admin_control_only) },
+        settings: {
+          admin_control_only: Boolean(this.settings.admin_control_only),
+          allow_local_file_bodies: Boolean(this.settings.allow_local_file_bodies),
+        },
         commands: sorted,
       };
     }
@@ -2545,6 +2573,16 @@ async function bootstrapSandbox() {
         return { state: this.getStateForUser(), meta: { revision: this.revision } };
       }
 
+      if (act === "set_allow_local_file_bodies") {
+        if (!isAdmin) {
+          throw new Error("Only Home Assistant administrators can modify allow_local_file_bodies.");
+        }
+        this.settings.allow_local_file_bodies = Boolean(payload.allow_local_file_bodies);
+        this.revision += 1;
+        this._notifySubscribers();
+        return { state: this.getStateForUser(), meta: { revision: this.revision } };
+      }
+
       if (act === "trigger_command") {
         if (this.settings.admin_control_only && !isAdmin) {
           throw new Error("Administrator control lock is enabled for RESTless commands.");
@@ -2567,6 +2605,26 @@ async function bootstrapSandbox() {
         await new Promise((r) => setTimeout(r, simDelay));
 
         const renderedUrl = this._renderTemplate(cmd.url_display, variables);
+        let renderedFileBody = null;
+        if (typeof cmd.payload_template === "string" && cmd.payload_template.startsWith("@")) {
+          const fileVars = { script_name: "weekend", ...variables };
+          renderedFileBody = this._renderTemplate(cmd.payload_template, fileVars);
+          if (!this.settings.allow_local_file_bodies) {
+            const errMsg =
+              "Local file bodies (@...) are disabled. Enable 'Allow local file bodies (rest_less_files)' in the admin Settings Gear or OptionsFlow.";
+            cmd.diagnostics = {
+              last_triggered: nowIso(),
+              last_status_code: null,
+              last_duration_ms: simDelay,
+              last_error: errMsg,
+              last_response_preview: null,
+            };
+            this.revision += 1;
+            this._notifySubscribers();
+            this.logFn("Mock HTTP", `${cmd.method} ${renderedUrl} -> BLOCKED (${renderedFileBody})`);
+            throw new Error(errMsg);
+          }
+        }
         const status = Number(cmd.sim_status || 200);
         const ts = nowIso();
         let responseJson = null;
@@ -2579,6 +2637,13 @@ async function bootstrapSandbox() {
             action: cmd.action,
             method: cmd.method,
             url: renderedUrl,
+            ...(renderedFileBody
+              ? {
+                  local_file_body: renderedFileBody,
+                  content_type: cmd.content_type || "text/plain",
+                  raw_bytes_sent: 38,
+                }
+              : {}),
             variables,
             timestamp: ts,
           };

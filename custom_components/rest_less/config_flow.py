@@ -15,6 +15,7 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     ConfigSubentry,
     ConfigSubentryFlow,
+    OptionsFlow,
     SubentryFlowResult,
 )
 from homeassistant.core import callback
@@ -44,6 +45,7 @@ from .const import (
     AUTH_BASIC,
     AUTH_BEARER,
     AUTH_NONE,
+    CONF_ALLOW_LOCAL_FILE_BODIES,
     CONF_AUTH_HEADER_NAME,
     CONF_AUTH_PASSWORD,
     CONF_AUTH_TOKEN,
@@ -65,6 +67,7 @@ from .const import (
     CONF_URL,
     CONF_VERIFY_SSL,
     CONTENT_TYPE_PRESETS,
+    DEFAULT_ALLOW_LOCAL_FILE_BODIES,
     DEFAULT_AUTH_HEADER_NAME,
     DEFAULT_AUTH_TYPE,
     DEFAULT_CONTENT_TYPE,
@@ -83,6 +86,7 @@ from .const import (
     SUBENTRY_TYPE_COMMAND,
 )
 from .curl_parser import CurlParseError, parse_curl
+from .file_loader import async_ensure_local_files_dir, is_local_file_bodies_enabled
 from .yaml_importer import YamlScanResult, async_scan_yaml_rest_commands
 
 _VALID_SLUG_RE = re.compile(r"^[a-z0-9_]+$")
@@ -118,7 +122,7 @@ class RestlessConfigFlow(ConfigFlow, domain=DOMAIN):
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Create the single RESTless hub entry on one-click confirmation."""
+        """Create the single RESTless hub entry with optional local file-body support."""
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
 
@@ -126,9 +130,37 @@ class RestlessConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
 
         if user_input is not None:
-            return self.async_create_entry(title=HUB_TITLE, data={})
+            allow_local_files = bool(
+                user_input.get(
+                    CONF_ALLOW_LOCAL_FILE_BODIES,
+                    DEFAULT_ALLOW_LOCAL_FILE_BODIES,
+                )
+            )
+            if allow_local_files:
+                await async_ensure_local_files_dir(self.hass)
+            return self.async_create_entry(
+                title=HUB_TITLE,
+                data={CONF_ALLOW_LOCAL_FILE_BODIES: allow_local_files},
+                options={CONF_ALLOW_LOCAL_FILE_BODIES: allow_local_files},
+            )
 
-        return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    CONF_ALLOW_LOCAL_FILE_BODIES,
+                    default=DEFAULT_ALLOW_LOCAL_FILE_BODIES,
+                ): BooleanSelector(),
+            }
+        )
+        return self.async_show_form(step_id="user", data_schema=schema)
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        config_entry: ConfigEntry,
+    ) -> RestlessOptionsFlow:
+        """Return the options flow handler for the RESTless hub entry."""
+        return RestlessOptionsFlow()
 
     @classmethod
     @callback
@@ -138,6 +170,42 @@ class RestlessConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> dict[str, type[ConfigSubentryFlow]]:
         """Register the `command` subentry flow on the parent hub entry."""
         return {SUBENTRY_TYPE_COMMAND: CommandSubentryFlow}
+
+
+class RestlessOptionsFlow(OptionsFlow):
+    """Handle hub-level options (`allow_local_file_bodies`) for RESTless."""
+
+    async def async_step_init(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Manage RESTless hub settings without re-adding the integration."""
+        current_allow = is_local_file_bodies_enabled(
+            self.hass,
+            self.config_entry,
+        )
+
+        if user_input is not None:
+            allow_local_files = bool(
+                user_input.get(CONF_ALLOW_LOCAL_FILE_BODIES, current_allow)
+            )
+            if allow_local_files:
+                await async_ensure_local_files_dir(self.hass)
+            merged_options = {
+                **dict(self.config_entry.options),
+                CONF_ALLOW_LOCAL_FILE_BODIES: allow_local_files,
+            }
+            return self.async_create_entry(title="", data=merged_options)
+
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    CONF_ALLOW_LOCAL_FILE_BODIES,
+                    default=current_allow,
+                ): BooleanSelector(),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)
 
 
 class CommandSubentryFlow(ConfigSubentryFlow):
@@ -470,7 +538,10 @@ class CommandSubentryFlow(ConfigSubentryFlow):
                     Template(payload, self.hass).ensure_valid()
                 except TemplateError:
                     errors[CONF_PAYLOAD] = "invalid_template"
-            elif content_type.lower().split(";", 1)[0].strip() == "application/json":
+            elif (
+                not payload.startswith("@")
+                and content_type.lower().split(";", 1)[0].strip() == "application/json"
+            ):
                 try:
                     json.loads(payload)
                 except (json.JSONDecodeError, TypeError, ValueError):

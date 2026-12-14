@@ -1,6 +1,6 @@
 /*!
  * RESTless Commands (rest-less)
- * @version 1.0.1
+ * @version 1.0.3
  * @author neural-tinker
  * @license MIT
  * Copyright (c) 2026 neural-tinker
@@ -11,7 +11,7 @@ const CARD_TAG = "rest-less";
 const EDITOR_TAG = `${CARD_TAG}-editor`;
 const INTEGRATION_DOMAIN = "rest_less";
 const CARD_TITLE = "RESTless Commands";
-const CARD_VERSION = "1.0.2";
+const CARD_VERSION = "1.0.3";
 const CARD_DESCRIPTION =
   "UI-managed outbound REST command console with live diagnostics and template variable triggers.";
 const CARD_PREFIX = "rest_less";
@@ -33,12 +33,19 @@ const DEFAULT_CONFIG = Object.freeze({
   show_variables_input: true,
   show_diagnostics: true,
   admin_control_only: false,
+  allow_local_file_bodies: false,
 });
 
 const EDITOR_SCHEMA = Object.freeze([
   {
     key: "admin_control_only",
     label: "Admin Control Lock (Restrict Triggers to Admins)",
+    type: "boolean",
+    adminOnly: true,
+  },
+  {
+    key: "allow_local_file_bodies",
+    label: "Allow Local File Bodies (rest_less_files)",
     type: "boolean",
     adminOnly: true,
   },
@@ -598,16 +605,20 @@ class RestlessCardEditor extends HTMLElement {
     this._config = nextConfig;
 
     if (
-      key === "admin_control_only" &&
+      (key === "admin_control_only" || key === "allow_local_file_bodies") &&
       this._isAdminUser() &&
       this._hass &&
       typeof this._hass.callWS === "function"
     ) {
+      const action =
+        key === "allow_local_file_bodies"
+          ? "set_allow_local_file_bodies"
+          : "set_admin_control_only";
       this._hass
         .callWS({
           type: `${INTEGRATION_DOMAIN}/mutate`,
-          action: "set_admin_control_only",
-          payload: { admin_control_only: Boolean(value) },
+          action,
+          payload: { [key]: Boolean(value) },
         })
         .catch(() => {});
     }
@@ -680,7 +691,10 @@ class RestlessCard extends HTMLElement {
 
     this._backendHydrated = false;
     this._backendCommands = [];
-    this._backendSettings = { admin_control_only: false };
+    this._backendSettings = {
+      admin_control_only: false,
+      allow_local_file_bodies: false,
+    };
     this._wsUnsub = null;
     this._wsSubscribing = false;
     this._wsUserKey = null;
@@ -1180,7 +1194,18 @@ class RestlessCard extends HTMLElement {
     if (snapshot.settings && typeof snapshot.settings === "object") {
       this._backendSettings = {
         admin_control_only: Boolean(snapshot.settings.admin_control_only),
+        allow_local_file_bodies: Boolean(snapshot.settings.allow_local_file_bodies),
       };
+      if (this._drawerOpen && this._domBuilt) {
+        const liveEditor = this.shadowRoot?.querySelector('[data-role="live-editor"]');
+        if (liveEditor && typeof liveEditor.setConfig === "function") {
+          liveEditor.setConfig({
+            ...deepClone(this._config),
+            admin_control_only: this._backendSettings.admin_control_only,
+            allow_local_file_bodies: this._backendSettings.allow_local_file_bodies,
+          });
+        }
+      }
     }
     this._renderCommandsList();
   }
@@ -1364,7 +1389,17 @@ class RestlessCard extends HTMLElement {
         slot.appendChild(editor);
       }
       editor.hass = this._hass;
-      editor.setConfig(this._config);
+      editor.setConfig(
+        this._backendHydrated
+          ? {
+              ...deepClone(this._config),
+              admin_control_only: Boolean(this._backendSettings?.admin_control_only),
+              allow_local_file_bodies: Boolean(
+                this._backendSettings?.allow_local_file_bodies
+              ),
+            }
+          : this._config
+      );
     }
   }
 

@@ -128,6 +128,23 @@ def _clamp_timeout(raw_val: str) -> int:
     return max(MIN_TIMEOUT, min(MAX_TIMEOUT, rounded))
 
 
+def _reassemble_unquoted_jinja_tokens(tokens: list[str]) -> list[str]:
+    """Re-join tokens split across spaces inside unquoted `{{ ... }}` or `{% ... %}` blocks."""
+    merged: list[str] = []
+    idx = 0
+    while idx < len(tokens):
+        current = tokens[idx]
+        while idx + 1 < len(tokens) and (
+            current.count("{{") > current.count("}}")
+            or current.count("{%") > current.count("%}")
+        ):
+            idx += 1
+            current = f"{current} {tokens[idx]}"
+        merged.append(current)
+        idx += 1
+    return merged
+
+
 def parse_curl(raw_str: str) -> dict[str, Any]:
     """Parse a raw cURL CLI string into a pre-populated RESTless command dictionary."""
     if not isinstance(raw_str, str) or not raw_str.strip():
@@ -138,7 +155,9 @@ def parse_curl(raw_str: str) -> dict[str, Any]:
     collapsed = re.sub(r"^\s*[$>]\s+", "", collapsed)
 
     try:
-        tokens = shlex.split(collapsed, posix=True)
+        tokens = _reassemble_unquoted_jinja_tokens(
+            shlex.split(collapsed, posix=True)
+        )
     except ValueError as err:
         raise CurlParseError(f"Malformed quoting in cURL command: {err}") from err
 

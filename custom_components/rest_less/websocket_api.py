@@ -19,6 +19,7 @@ from .command_runner import (
 from .const import (
     AUTH_NONE,
     CONF_ADMIN_CONTROL_ONLY,
+    CONF_ALLOW_LOCAL_FILE_BODIES,
     CONF_AUTH_HEADER_NAME,
     CONF_AUTH_TYPE,
     CONF_CONTENT_TYPE,
@@ -40,6 +41,7 @@ from .const import (
     DOMAIN,
     SUBENTRY_TYPE_COMMAND,
 )
+from .file_loader import async_ensure_local_files_dir, is_local_file_bodies_enabled
 
 
 def _serialize_sanitized_state(
@@ -49,6 +51,7 @@ def _serialize_sanitized_state(
     """Serialize subentry commands and diagnostics with all credentials stripped."""
     entry = runtime.entry
     admin_only = bool(entry.options.get(CONF_ADMIN_CONTROL_ONLY, False))
+    allow_local_files = is_local_file_bodies_enabled(hass, entry)
 
     commands: list[dict[str, Any]] = []
     for subentry in entry.subentries.values():
@@ -96,6 +99,7 @@ def _serialize_sanitized_state(
         "title": entry.title,
         "settings": {
             CONF_ADMIN_CONTROL_ONLY: admin_only,
+            CONF_ALLOW_LOCAL_FILE_BODIES: allow_local_files,
         },
         "commands": commands,
     }
@@ -217,6 +221,29 @@ async def ws_mutate(
         new_opts = {
             **dict(runtime.entry.options),
             CONF_ADMIN_CONTROL_ONLY: bool(payload.get(CONF_ADMIN_CONTROL_ONLY, False)),
+        }
+        hass.config_entries.async_update_entry(runtime.entry, options=new_opts)
+        runtime.notify_ws_subscribers()
+        connection.send_result(
+            msg["id"],
+            {"state": _serialize_sanitized_state(hass, runtime)},
+        )
+        return
+
+    if action == "set_allow_local_file_bodies":
+        if not is_admin:
+            connection.send_error(
+                msg["id"],
+                websocket_api.ERR_UNAUTHORIZED,
+                "Only Home Assistant administrators can modify allow_local_file_bodies.",
+            )
+            return
+        allow_val = bool(payload.get(CONF_ALLOW_LOCAL_FILE_BODIES, False))
+        if allow_val:
+            await async_ensure_local_files_dir(hass)
+        new_opts = {
+            **dict(runtime.entry.options),
+            CONF_ALLOW_LOCAL_FILE_BODIES: allow_val,
         }
         hass.config_entries.async_update_entry(runtime.entry, options=new_opts)
         runtime.notify_ws_subscribers()

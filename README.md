@@ -3,58 +3,16 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Pending%20Approval%20(Custom%20Repo)-f59e0b.svg?style=flat-square)](https://www.hacs.xyz/)
 [![Live Sandbox](https://img.shields.io/badge/Live%20Sandbox-GitHub%20Pages-0ea5e9.svg?style=flat-square)](https://neural-tinker.github.io/rest-less/)
 [![Zero Helpers](https://img.shields.io/badge/Home%20Assistant-Zero%20Helpers-18BCF2.svg?style=flat-square)](https://www.home-assistant.io/)
-[![Version](https://img.shields.io/badge/version-v1.0.2-10b981.svg?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v1.0.3-10b981.svg?style=flat-square)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](./LICENSE)
 
 UI-managed outbound REST command console with live diagnostics and template variable triggers.
 
-![RESTless Commands Feature Story](https://raw.githubusercontent.com/neural-tinker/rest-less/main/dist/rest-less-story.gif)
+![RESTless Commands Preview](https://raw.githubusercontent.com/neural-tinker/rest-less/main/dist/rest-less-story.gif)
 
-> **Try It Live in Your Browser (No Install Required):** Open the [**Interactive GitHub Pages Sandbox**](https://neural-tinker.github.io/rest-less/) to test **RESTless Commands**.
+> **Try It Live in Your Browser (No Install Required):** Open the [**Interactive GitHub Pages Sandbox**](https://neural-tinker.github.io/rest-less/) to test **RESTless Commands**, Admin vs. Non-Admin household user roles, simulated backend interactions, and Light/Dark themes right in your browser.
 >
-> **Full Live-Action Walkthrough Video:** Watch simulated clicks, live edits, and interactive state transitions in [`rest-less-story.mp4`](https://raw.githubusercontent.com/neural-tinker/rest-less/main/dist/rest-less-story.mp4).
-
----
-
-## Highlights
-
-**RESTless** replaces Home Assistant's YAML-only `rest_command` workflow with a native UI integration under **Settings → Devices & Services**—allowing you to create, import (from `curl` or a strictly read-only scan of `configuration.yaml` and `packages`), test inline, edit, and trigger outbound HTTP requests without editing YAML files or restarting Home Assistant.
-
-> **RESTful vs. RESTless:** Home Assistant's built-in **RESTful** (`rest`) integration polls endpoints to create inbound sensors. **RESTless** (`rest_less`) is built strictly for **outbound, on-demand HTTP actions** (`rest_less.<slug>`) with Jinja2 templates and structured `ServiceResponse` payloads.
-
----
-
-## 5-Part Feature Story
-
-### 1. Hub Ready & 3 Creation Workflows
-
-Zero-YAML onboarding inside Home Assistant Devices & Services with Manual Builder, pure-Python cURL import, and read-only legacy YAML migration.
-
-![Hub Ready & 3 Creation Workflows](https://raw.githubusercontent.com/neural-tinker/rest-less/main/dist/01-hub-onboarding-overview.png)
-
-### 2. Live Command Console & Template Variables
-
-Inspect semantic HTTP method and status badges, pass Jinja2 template variables as JSON, and monitor latency and diagnostics in real time.
-
-![Live Command Console & Template Variables](https://raw.githubusercontent.com/neural-tinker/rest-less/main/dist/02-command-console-trigger.png)
-
-### 3. Real-Time Search Filter & Compact Density
-
-Filter outbound actions instantaneously by name, HTTP method, or slug and switch to compact row density for dense wall-panel dashboards.
-
-![Real-Time Search Filter & Compact Density](https://raw.githubusercontent.com/neural-tinker/rest-less/main/dist/03-filter-and-compact-density.png)
-
-### 4. Live Settings Gear & Shared Visual Editor
-
-Open the Shadow DOM Settings Drawer in View Mode to toggle Admin Control Lock, density, diagnostics, and fixed height without leaving the dashboard.
-
-![Live Settings Gear & Shared Visual Editor](https://raw.githubusercontent.com/neural-tinker/rest-less/main/dist/04-live-settings-drawer.png)
-
-### 5. Full-Screen Panel & Google Cast Console
-
-Expands edge-to-edge on Home Assistant Panel views, Companion Apps, and Google Cast displays while preserving native theme tokens.
-
-![Full-Screen Panel & Google Cast Console](https://raw.githubusercontent.com/neural-tinker/rest-less/main/dist/05-fullscreen-panel-cast.png)
+> **Full Live-Action Walkthrough Video:** Watch interactive workflows and live state transitions in [`rest-less-story.mp4`](https://raw.githubusercontent.com/neural-tinker/rest-less/main/dist/rest-less-story.mp4).
 
 ---
 
@@ -83,30 +41,44 @@ Expands edge-to-edge on Home Assistant Panel views, Companion Apps, and Google C
 
 > [!CAUTION]
 > **Downloading via HACS or copying files into `custom_components/` only places the files on disk—the custom card will NOT appear until you add the integration!**
-> After restarting Home Assistant, go to **Settings → Devices & Services → + Add Integration**, search for **RESTless Commands**, and click **Submit** (or click the button below). Adding the integration starts the backend and automatically registers `/rest_less_static/rest-less.js?v=1.0.2` in Lovelace Dashboard Resources.
+> After restarting Home Assistant, go to **Settings → Devices & Services → + Add Integration**, search for **RESTless Commands**, and click **Submit** (or click the button below). Adding the integration starts the backend and automatically registers `/rest_less_static/rest-less.js?v=1.0.3` in Lovelace Dashboard Resources.
 
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=rest_less)
 
 ---
 
-## Quick Start
+## Configuration
 
-Add **RESTless Commands** directly from the Home Assistant **Add Card** picker, or use minimal YAML:
+Add **RESTless Commands** from the Home Assistant **Add Card** picker, tune display settings visually in **Edit Mode** or the in-card **Settings Gear** drawer, or configure it in YAML.
+
+### Minimal YAML
 
 ```yaml
 type: custom:rest-less
 ```
 
----
+### Full YAML Configuration
 
-## Configuration Options
+```yaml
+type: custom:rest-less
+# card_id: rest_less_abc1234  # Optional; auto-generated per card instance when omitted
+title: RESTless Commands
+show_header: true
+height_mode: auto
+card_height: 460
+compact_density: false
+show_disabled: true
+show_variables_input: true
+show_diagnostics: true
+admin_control_only: false
+allow_local_file_bodies: false
+```
 
-Every card display setting can be adjusted visually in **Edit Mode**, live via the corner **Settings Gear** drawer, or in YAML:
+### YAML Options
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `card_id` | `string` | Auto-generated | Unique card instance ID used for per-card Live Settings Gear overrides (`localStorage` + `frontend/set_user_data`). |
-| `admin_control_only` | `boolean` | `false` | Visible only to HA Admins; restricts dashboard command triggers to Home Assistant Administrators. |
 | `title` | `string` | `"RESTless Commands"` | Header title displayed on the card. |
 | `show_header` | `boolean` | `true` | Show or hide the card title header. |
 | `height_mode` | `string` | `"auto"` | `"auto"` (full-screen on Panel & Cast), `"fullscreen"`, or `"fixed"`. |
@@ -115,6 +87,8 @@ Every card display setting can be adjusted visually in **Edit Mode**, live via t
 | `show_disabled` | `boolean` | `true` | Show disabled commands (badged `Disabled`) in the list. |
 | `show_variables_input` | `boolean` | `true` | Display inline JSON template variable input on enabled commands. |
 | `show_diagnostics` | `boolean` | `true` | Show HTTP status chip, latency (`ms`), timestamp, and scrubbed error banners. |
+| `admin_control_only` | `boolean` | `false` | Visible only to HA Admins; restricts dashboard command triggers to Home Assistant Administrators. |
+| `allow_local_file_bodies` | `boolean` | `false` | Visible only to HA Admins; toggles hub-level `@` local file-body reading inside `<config>/rest_less_files` (`1 MB` max). |
 
 ---
 
