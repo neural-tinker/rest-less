@@ -4,6 +4,20 @@ All notable changes to **RESTless Commands** (`rest-less` / `custom_components/r
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.4] - 2026-12-18
+
+### Added
+- MDI-First `<ha-icon icon="mdi:...">` iconography across the `<rest-less>` Command Console chrome and action controls (`mdi:console-network`, `mdi:play`, `mdi:timer-sand`, `mdi:lock-outline`, `mdi:open-in-new`, `mdi:cog`, `mdi:close`) with hover `title` / `aria-label` tooltips while keeping descriptive text labels in `<rest-less-editor>`.
+- Top-of-drawer **Admin Lock** (`admin_lock: true` default) in `<rest-less-editor>` / Live Settings Drawer, visible strictly to Home Assistant Admins; keeps all settings accessible to Admins while locking card settings and hiding the Settings Gear for non-admin accounts.
+- Home Assistant Companion App 7-intent haptics (`haptics: true` default, zero audio) across buttons, sliders, toggles, and guarded command execution confirmations (`success` / `failure`).
+- Comprehensive `## Usage` documentation in `README.md` covering command creation/imports, `ServiceResponse` (`status`, `content`, `json`), Jinja2 template variables, `ButtonEntity` diagnostics, and sandboxed `@` local file bodies.
+
+### Fixed
+- Role-scoped WebSocket state (`websocket_api.py`): omits `url_display` and `last_response_preview` for non-admin (`is_admin: false`) accounts and scrubs URL query strings from admin `url_display` and diagnostic error messages.
+- Preserves user-customized `button.*` Entity Registry ID renames across Home Assistant restarts, reloads, and subentry edits (`button.py` & `__init__.py`).
+- Companion App drawer positioning (`inset-inline-end` / `transform: none` when open) and `:focus-within` soft-keyboard fullscreen `resize` guard.
+- Upgraded the tailored GitHub Pages offline demo (`docs/`) with native `<ha-icon>` rendering, Companion App haptic event logging, and non-admin URL/response omission parity.
+
 ## [1.0.3] - 2026-12-14
 
 ### Added

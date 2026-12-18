@@ -4,7 +4,7 @@
   "target_type": "integration",
   "card_title": "RESTless Commands",
   "card_description": "UI-managed outbound REST command console with live diagnostics and template variable triggers.",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "github_owner": "neural-tinker",
   "repo_name": "rest-less",
   "repo_url": "https://github.com/neural-tinker/rest-less",
@@ -31,7 +31,7 @@
     "rest_less/household_users"
   ],
   "initial_integration_state": {
-    "entry_id": "01M9V08K6622D8EEA618EP14VF",
+    "entry_id": "01MA3BWAXXFYX5VW2ZTJDPRDDR",
     "title": "RESTless",
     "settings": {
       "admin_control_only": false,

@@ -170,6 +170,7 @@ async def async_reconcile_subentries(
 
     desired_services: dict[str, ConfigSubentry] = {}
     desired_buttons: dict[str, ConfigSubentry] = {}
+    current_subentry_slugs: dict[str, str] = {}
     valid_subentry_ids: set[str] = set()
 
     for subentry in entry.subentries.values():
@@ -177,6 +178,7 @@ async def async_reconcile_subentries(
             continue
         valid_subentry_ids.add(subentry.subentry_id)
         slug = str(subentry.data.get(CONF_SLUG) or "").strip()
+        current_subentry_slugs[subentry.subentry_id] = slug
         enabled = bool(subentry.data.get(CONF_ENABLED, DEFAULT_ENABLED))
         if not enabled or not slug:
             continue
@@ -215,8 +217,9 @@ async def async_reconcile_subentries(
         if diag_sub_id not in valid_subentry_ids:
             runtime.diagnostics.pop(diag_sub_id, None)
 
-    # 4. Reconcile optional button entities dynamically
+    # 4. Reconcile optional button entities dynamically (preserving user entity ID renames)
     ent_reg = er.async_get(hass)
+    prev_subentry_slugs = runtime.subentry_slugs
     for sub_id, button_entity in list(runtime.button_entities.items()):
         if sub_id not in desired_buttons:
             runtime.button_entities.pop(sub_id, None)
@@ -228,19 +231,21 @@ async def async_reconcile_subentries(
                 ent_reg.async_remove(reg_entity_id)
         else:
             updated_sub = desired_buttons[sub_id]
-            new_slug = str(updated_sub.data.get(CONF_SLUG) or "command")
-            expected_entity_id = f"button.{DOMAIN}_{new_slug}"
-            unique_id = f"{entry.entry_id}_{sub_id}_button"
-            reg_entity_id = ent_reg.async_get_entity_id("button", DOMAIN, unique_id)
-            if (
-                reg_entity_id
-                and reg_entity_id != expected_entity_id
-                and ent_reg.async_get(expected_entity_id) is None
-            ):
-                ent_reg.async_update_entity(
-                    reg_entity_id,
-                    new_entity_id=expected_entity_id,
-                )
+            new_slug = str(updated_sub.data.get(CONF_SLUG) or "command").strip() or "command"
+            old_slug = prev_subentry_slugs.get(sub_id)
+            if old_slug and old_slug != new_slug:
+                old_default_entity_id = f"button.{DOMAIN}_{old_slug}"
+                expected_entity_id = f"button.{DOMAIN}_{new_slug}"
+                unique_id = f"{entry.entry_id}_{sub_id}_button"
+                reg_entity_id = ent_reg.async_get_entity_id("button", DOMAIN, unique_id)
+                if (
+                    reg_entity_id == old_default_entity_id
+                    and ent_reg.async_get(expected_entity_id) is None
+                ):
+                    ent_reg.async_update_entity(
+                        reg_entity_id,
+                        new_entity_id=expected_entity_id,
+                    )
             button_entity.update_from_subentry(updated_sub)
 
     if runtime.add_button_entities is not None:
@@ -250,6 +255,7 @@ async def async_reconcile_subentries(
                 runtime.button_entities[sub_id] = new_btn
                 runtime.add_button_entities([new_btn], config_subentry_id=sub_id)
 
+    runtime.subentry_slugs = current_subentry_slugs
     runtime.notify_ws_subscribers()
 
 
@@ -293,6 +299,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if hass.services.has_service(DOMAIN, slug):
                 hass.services.async_remove(DOMAIN, slug)
         runtime.registered_services.clear()
+        runtime.subentry_slugs.clear()
         runtime.button_entities.clear()
         runtime.ws_subscribers.clear()
 

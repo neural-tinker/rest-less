@@ -1,6 +1,6 @@
 /*!
  * RESTless Commands (rest-less)
- * @version 1.0.3
+ * @version 1.0.4
  * @author neural-tinker
  * @license MIT
  * Copyright (c) 2026 neural-tinker
@@ -11,7 +11,7 @@ const CARD_TAG = "rest-less";
 const EDITOR_TAG = `${CARD_TAG}-editor`;
 const INTEGRATION_DOMAIN = "rest_less";
 const CARD_TITLE = "RESTless Commands";
-const CARD_VERSION = "1.0.3";
+const CARD_VERSION = "1.0.4";
 const CARD_DESCRIPTION =
   "UI-managed outbound REST command console with live diagnostics and template variable triggers.";
 const CARD_PREFIX = "rest_less";
@@ -24,8 +24,10 @@ const INLINE_ASSETS = Object.freeze({});
 const DEFAULT_CONFIG = Object.freeze({
   type: `custom:${CARD_TAG}`,
   card_id: null,
+  admin_lock: true,
   title: "RESTless Commands",
   show_header: true,
+  haptics: true,
   height_mode: "auto",
   card_height: 460,
   compact_density: false,
@@ -39,7 +41,7 @@ const DEFAULT_CONFIG = Object.freeze({
 const EDITOR_SCHEMA = Object.freeze([
   {
     key: "admin_control_only",
-    label: "Admin Control Lock (Restrict Triggers to Admins)",
+    label: "Restrict Command Triggers to Admins",
     type: "boolean",
     adminOnly: true,
   },
@@ -58,6 +60,11 @@ const EDITOR_SCHEMA = Object.freeze([
   {
     key: "show_header",
     label: "Show Card Header",
+    type: "boolean",
+  },
+  {
+    key: "haptics",
+    label: "Haptic Feedback",
     type: "boolean",
   },
   {
@@ -101,6 +108,15 @@ const EDITOR_SCHEMA = Object.freeze([
   },
 ]);
 
+const USER_SPECIFIC_KEYS = Object.freeze(
+  new Set(
+    EDITOR_SCHEMA.filter((field) => field && field.scope === "user" && field.key).map(
+      (field) => field.key
+    )
+  )
+);
+const HAS_USER_SPECIFIC_SETTINGS = USER_SPECIFIC_KEYS.size > 0;
+
 /* -------------------------------------------------------------------------- */
 /* Utility Helpers                                                            */
 /* -------------------------------------------------------------------------- */
@@ -125,6 +141,10 @@ function generateUniqueCardId() {
 
 function getStorageKey(cardId) {
   return `${STORAGE_PREFIX}_${cardId || "default"}`;
+}
+
+function getAdminLockStorageKey(cardId) {
+  return `${STORAGE_PREFIX}_lock_${cardId || "default"}`;
 }
 
 function computeConfigSignature(config) {
@@ -204,8 +224,80 @@ function clearLocalConfigOverride(cardId) {
   }
 }
 
+function readLocalAdminLockOverride(cardId, expectedBaseSig = null) {
+  try {
+    const key = getAdminLockStorageKey(cardId);
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || typeof parsed.admin_lock !== "boolean") {
+      return null;
+    }
+    if (
+      expectedBaseSig &&
+      typeof parsed.base_sig === "string" &&
+      parsed.base_sig.length > 0 &&
+      parsed.base_sig !== expectedBaseSig
+    ) {
+      window.localStorage.removeItem(key);
+      return null;
+    }
+    return {
+      base_sig: typeof parsed.base_sig === "string" ? parsed.base_sig : "",
+      updated_at: Number(parsed.updated_at) || 0,
+      admin_lock: Boolean(parsed.admin_lock),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeLocalAdminLockOverride(cardId, adminLock, baseSig = "", updatedAt = Date.now()) {
+  const envelope = {
+    base_sig: baseSig || "",
+    updated_at: Number(updatedAt) || Date.now(),
+    admin_lock: Boolean(adminLock),
+  };
+  try {
+    window.localStorage.setItem(getAdminLockStorageKey(cardId), JSON.stringify(envelope));
+  } catch (_) {
+    // Ignore storage quota errors
+  }
+  return envelope;
+}
+
+function clearLocalAdminLockOverride(cardId) {
+  try {
+    window.localStorage.removeItem(getAdminLockStorageKey(cardId));
+  } catch (_) {
+    // Ignore storage errors
+  }
+}
+
+function sanitizeOverrideForCaller(candidateConfig, isLocked, isAdmin) {
+  if (!candidateConfig || typeof candidateConfig !== "object") return {};
+  if (isAdmin) {
+    return deepClone(candidateConfig);
+  }
+  if (!isLocked) {
+    const allowedUnlocked = deepClone(candidateConfig);
+    delete allowedUnlocked.admin_lock;
+    delete allowedUnlocked.admin_control_only;
+    delete allowedUnlocked.allow_local_file_bodies;
+    return allowedUnlocked;
+  }
+  const filtered = {};
+  for (const key of USER_SPECIFIC_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(candidateConfig, key)) {
+      filtered[key] = deepClone(candidateConfig[key]);
+    }
+  }
+  return filtered;
+}
+
 async function clearUserConfigOverride(hass, cardId) {
   clearLocalConfigOverride(cardId);
+  clearLocalAdminLockOverride(cardId);
   if (hass && typeof hass.callWS === "function") {
     try {
       await hass.callWS({
@@ -217,6 +309,30 @@ async function clearUserConfigOverride(hass, cardId) {
       // Ignore if offline or Cast session
     }
   }
+}
+
+const VALID_HAPTIC_TYPES = Object.freeze(
+  new Set(["light", "medium", "heavy", "selection", "success", "warning", "failure"])
+);
+const HAPTIC_SELECTION_THROTTLE_MS = 50;
+const HAPTIC_PENDING_DEFAULT_TTL_MS = 8000;
+
+function isHapticTargetDisabled(el) {
+  if (!el || typeof el !== "object") return true;
+  if (el.disabled === true) return true;
+  if (typeof el.matches === "function" && el.matches(":disabled")) return true;
+  if (typeof el.getAttribute === "function" && el.getAttribute("aria-disabled") === "true") {
+    return true;
+  }
+  if (typeof el.closest === "function" && el.closest("[disabled], [aria-disabled='true']")) {
+    return true;
+  }
+  return false;
+}
+
+function dispatchCompanionHaptic(type = "light") {
+  if (typeof window === "undefined" || !VALID_HAPTIC_TYPES.has(type)) return;
+  window.dispatchEvent(new CustomEvent("haptic", { detail: type }));
 }
 
 function resolveAssetUrl(relativePath, hass = null) {
@@ -289,6 +405,42 @@ class RestlessCardEditor extends HTMLElement {
     this._hass = null;
     this._lovelace = null;
     this._rendered = false;
+    this._hapticsBound = false;
+    this._lastSelectionHaptic = 0;
+  }
+
+  connectedCallback() {
+    if (this._rendered) {
+      this._syncAdminLockVisibility();
+    }
+  }
+
+  _initHaptics() {
+    if (this._hapticsBound || !this.shadowRoot) return;
+    this._hapticsBound = true;
+    this.shadowRoot.addEventListener(
+      "click",
+      (e) => {
+        if (e.__forgeHapticHandled) return;
+        const el = e.composedPath().find((n) => n?.dataset?.haptic);
+        if (!el || isHapticTargetDisabled(el)) return;
+        e.__forgeHapticHandled = true;
+        this._haptic(el.dataset.haptic);
+      },
+      { capture: true }
+    );
+  }
+
+  _haptic(type = "light") {
+    if (this._config?.haptics === false) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    if (!VALID_HAPTIC_TYPES.has(type)) return;
+    if (type === "selection") {
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      if (now - (this._lastSelectionHaptic || 0) < HAPTIC_SELECTION_THROTTLE_MS) return;
+      this._lastSelectionHaptic = now;
+    }
+    dispatchCompanionHaptic(type);
   }
 
   set lovelace(value) {
@@ -301,9 +453,10 @@ class RestlessCardEditor extends HTMLElement {
 
   set hass(hass) {
     const prevAdmin = this._hass?.user?.is_admin;
+    const prevUserId = this._hass?.user?.id;
     this._hass = hass;
-    if (this._rendered && prevAdmin !== hass?.user?.is_admin) {
-      this._syncAdminVisibility();
+    if (this._rendered && (prevAdmin !== hass?.user?.is_admin || prevUserId !== hass?.user?.id)) {
+      this._syncAdminLockVisibility();
     }
   }
 
@@ -323,23 +476,47 @@ class RestlessCardEditor extends HTMLElement {
     if (!this._rendered) {
       this._render();
     }
-    this._syncAdminVisibility();
     this._syncControlsFromConfig();
   }
 
-  _isAdminUser() {
-    if (!this._hass || !this._hass.user) {
-      return true;
+  _isCurrentUserAdmin() {
+    if (this._hass && this._hass.user) {
+      return this._hass.user.is_admin === true;
     }
-    return this._hass.user.is_admin === true;
+    return this.dataset.role !== "live-editor" && this.dataset.liveDrawer !== "true";
   }
 
-  _syncAdminVisibility() {
-    if (!this._rendered) return;
-    const isAdmin = this._isAdminUser();
-    for (const row of this.shadowRoot.querySelectorAll('[data-admin-only="true"]')) {
-      row.hidden = !isAdmin;
-      row.style.display = isAdmin ? "" : "none";
+  _isVisibleAdminUser() {
+    return Boolean(this._hass && this._hass.user && this._hass.user.is_admin === true);
+  }
+
+  _isRestrictedNonAdmin() {
+    return Boolean(this._config?.admin_lock ?? DEFAULT_CONFIG.admin_lock) && !this._isCurrentUserAdmin();
+  }
+
+  _syncAdminLockVisibility() {
+    if (!this._rendered || !this.shadowRoot) return;
+    const isVisibleAdmin = this._isVisibleAdminUser();
+    const isAdmin = this._isCurrentUserAdmin();
+    const restrictToUserOnly = this._isRestrictedNonAdmin();
+
+    const adminLockRow = this.shadowRoot.querySelector('[data-role="admin-lock-row"]');
+    if (adminLockRow) {
+      adminLockRow.hidden = !isVisibleAdmin;
+    }
+
+    for (const row of this.shadowRoot.querySelectorAll(".control-row")) {
+      const isHubAdminOnly = row.dataset.adminOnly === "true";
+      const shouldHide =
+        (isHubAdminOnly && !isAdmin) ||
+        (restrictToUserOnly && row.dataset.scope !== "user");
+      row.hidden = shouldHide;
+      row.style.display = shouldHide ? "none" : "";
+    }
+
+    const footer = this.shadowRoot.querySelector('[data-role="editor-footer"]');
+    if (footer) {
+      footer.hidden = restrictToUserOnly;
     }
   }
 
@@ -351,6 +528,42 @@ class RestlessCardEditor extends HTMLElement {
           box-sizing: border-box;
           color: var(--primary-text-color, #212121);
           font-family: var(--ha-font-family-body, Roboto, Noto, system-ui, -apple-system, sans-serif);
+        }
+        ha-icon {
+          --mdc-icon-size: 17px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+        .admin-lock-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 10px 12px;
+          margin-bottom: 12px;
+          border-radius: 10px;
+          border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 40%, var(--divider-color, rgba(0, 0, 0, 0.12)));
+          background: var(--secondary-background-color, rgba(3, 169, 244, 0.08));
+          background: color-mix(in srgb, var(--primary-color, #03a9f4) 9%, var(--secondary-background-color, #f5f5f5));
+        }
+        .admin-lock-row[hidden],
+        .control-row[hidden],
+        .editor-footer[hidden] {
+          display: none !important;
+        }
+        .admin-lock-label {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 13px;
+          font-weight: 600;
+          color: var(--primary-text-color, #212121);
+          cursor: pointer;
+        }
+        .admin-lock-label ha-icon {
+          color: var(--primary-color, #03a9f4);
         }
         .editor-root {
           display: flex;
@@ -366,9 +579,6 @@ class RestlessCardEditor extends HTMLElement {
           border-radius: 10px;
           background: var(--secondary-background-color, rgba(0, 0, 0, 0.04));
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(0, 0, 0, 0.12)));
-        }
-        .control-row[hidden] {
-          display: none !important;
         }
         .control-row.inline {
           flex-direction: row;
@@ -442,6 +652,9 @@ class RestlessCardEditor extends HTMLElement {
         }
         .reset-btn {
           appearance: none;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
           border: 1px solid var(--error-color, #db4437);
           border-color: color-mix(in srgb, var(--error-color, #db4437) 45%, transparent);
           background: rgba(219, 68, 55, 0.1);
@@ -459,19 +672,56 @@ class RestlessCardEditor extends HTMLElement {
           background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent);
         }
       </style>
+      <div class="admin-lock-row" data-role="admin-lock-row" hidden>
+        <label
+          class="admin-lock-label"
+          for="ctrl-admin_lock"
+          title="When checked, card settings are locked to Home Assistant Administrators and the Settings Gear hides for non-admin users"
+        >
+          <ha-icon icon="mdi:shield-lock-outline" aria-hidden="true"></ha-icon>
+          <span>Admin Lock</span>
+        </label>
+        <input
+          type="checkbox"
+          id="ctrl-admin_lock"
+          data-key="admin_lock"
+          data-role="admin-lock"
+          data-haptic="light"
+          aria-label="Admin Lock"
+        />
+      </div>
       <div class="editor-root" data-role="editor-controls"></div>
-      <div class="editor-footer">
-        <button type="button" class="reset-btn" data-role="reset-defaults">
-          Reset to Defaults
+      <div class="editor-footer" data-role="editor-footer">
+        <button
+          type="button"
+          class="reset-btn"
+          data-role="reset-defaults"
+          data-haptic="heavy"
+          title="Reset card settings to defaults"
+        >
+          <ha-icon icon="mdi:restore" aria-hidden="true"></ha-icon>
+          <span>Reset to Defaults</span>
         </button>
       </div>
     `;
+
+    this._initHaptics();
+
+    const adminLockInput = this.shadowRoot.querySelector('[data-role="admin-lock"]');
+    adminLockInput.addEventListener("change", () => {
+      if (!this._isCurrentUserAdmin()) {
+        adminLockInput.checked = Boolean(this._config?.admin_lock ?? DEFAULT_CONFIG.admin_lock);
+        return;
+      }
+      this._updateField("admin_lock", adminLockInput.checked);
+    });
 
     const container = this.shadowRoot.querySelector('[data-role="editor-controls"]');
 
     for (const field of EDITOR_SCHEMA) {
       const row = document.createElement("div");
       const classes = [field.type === "boolean" ? "control-row inline" : "control-row"];
+      row.dataset.scope = field.scope === "user" ? "user" : "card";
       if (field.adminOnly) {
         classes.push("admin-highlight");
         row.dataset.adminOnly = "true";
@@ -488,8 +738,14 @@ class RestlessCardEditor extends HTMLElement {
         input.type = "checkbox";
         input.id = `ctrl-${field.key}`;
         input.dataset.key = field.key;
+        if (field.key !== "haptics") {
+          input.dataset.haptic = "light";
+        }
         input.addEventListener("change", () => {
           this._updateField(field.key, input.checked);
+          if (field.key === "haptics" && input.checked) {
+            this._haptic("light");
+          }
         });
 
         row.append(label, input);
@@ -517,6 +773,10 @@ class RestlessCardEditor extends HTMLElement {
         input.addEventListener("input", () => {
           const numericVal = Number(input.value);
           badge.textContent = `${numericVal}${field.unit || ""}`;
+          if (String(numericVal) !== input.dataset.lastStepVal) {
+            input.dataset.lastStepVal = String(numericVal);
+            this._haptic("selection");
+          }
           this._updateField(field.key, numericVal);
         });
 
@@ -539,6 +799,7 @@ class RestlessCardEditor extends HTMLElement {
           select.appendChild(optionEl);
         }
         select.addEventListener("change", () => {
+          this._haptic("selection");
           this._updateField(field.key, select.value);
         });
 
@@ -572,10 +833,17 @@ class RestlessCardEditor extends HTMLElement {
     });
 
     this._rendered = true;
+    this._syncAdminLockVisibility();
   }
 
   _syncControlsFromConfig() {
     if (!this._rendered) return;
+
+    const adminLockInput = this.shadowRoot.querySelector('[data-role="admin-lock"]');
+    if (adminLockInput) {
+      adminLockInput.checked = Boolean(this._config.admin_lock ?? DEFAULT_CONFIG.admin_lock);
+    }
+    this._syncAdminLockVisibility();
 
     for (const field of EDITOR_SCHEMA) {
       const control = this.shadowRoot.querySelector(`[data-key="${field.key}"]`);
@@ -584,8 +852,13 @@ class RestlessCardEditor extends HTMLElement {
       const val = this._config[field.key] ?? DEFAULT_CONFIG[field.key];
       if (field.type === "boolean") {
         control.checked = Boolean(val);
-      } else if (this.shadowRoot.activeElement !== control) {
-        control.value = String(val ?? "");
+      } else {
+        if (this.shadowRoot.activeElement !== control) {
+          control.value = String(val ?? "");
+        }
+        if (field.type === "range") {
+          control.dataset.lastStepVal = String(val ?? "");
+        }
       }
 
       const badge = this.shadowRoot.querySelector(`[data-badge-for="${field.key}"]`);
@@ -597,16 +870,32 @@ class RestlessCardEditor extends HTMLElement {
   }
 
   _updateField(key, value) {
+    if (key === "admin_lock" && !this._isCurrentUserAdmin()) {
+      return;
+    }
+    if (
+      (key === "admin_control_only" || key === "allow_local_file_bodies") &&
+      !this._isCurrentUserAdmin()
+    ) {
+      return;
+    }
+    if (this._isRestrictedNonAdmin() && !USER_SPECIFIC_KEYS.has(key)) {
+      return;
+    }
+
     const nextConfig = {
       ...deepClone(this._config),
       [key]: value,
       type: `custom:${CARD_TAG}`,
     };
     this._config = nextConfig;
+    if (key === "admin_lock") {
+      this._syncAdminLockVisibility();
+    }
 
     if (
       (key === "admin_control_only" || key === "allow_local_file_bodies") &&
-      this._isAdminUser() &&
+      this._isCurrentUserAdmin() &&
       this._hass &&
       typeof this._hass.callWS === "function"
     ) {
@@ -627,6 +916,9 @@ class RestlessCardEditor extends HTMLElement {
   }
 
   _resetToDefaults() {
+    if (this._isRestrictedNonAdmin()) {
+      return;
+    }
     const preservedCardId = this._config?.card_id || generateUniqueCardId();
     const resetConfig = {
       ...deepClone(DEFAULT_CONFIG),
@@ -688,6 +980,9 @@ class RestlessCard extends HTMLElement {
     this._pickerPreviewMode = false;
     this._drawerOpen = false;
     this._domBuilt = false;
+    this._hapticsBound = false;
+    this._lastSelectionHaptic = 0;
+    this._pendingHaptics = new Map();
 
     this._backendHydrated = false;
     this._backendCommands = [];
@@ -715,6 +1010,21 @@ class RestlessCard extends HTMLElement {
       }
     };
     this._resolveAssetUrl = (relPath) => resolveAssetUrl(relPath, this._hass);
+  }
+
+  _isCurrentUserAdmin() {
+    return Boolean(this._hass && this._hass.user && this._hass.user.is_admin === true);
+  }
+
+  _resolveEffectiveAdminLock(cardId, inEditDialog = false) {
+    if (inEditDialog) {
+      return Boolean(this._baseConfig?.admin_lock ?? DEFAULT_CONFIG.admin_lock);
+    }
+    const lockEnv = readLocalAdminLockOverride(cardId, this._baseSig);
+    if (lockEnv) {
+      return Boolean(lockEnv.admin_lock);
+    }
+    return Boolean(this._baseConfig?.admin_lock ?? DEFAULT_CONFIG.admin_lock);
   }
 
   set isPanel(value) {
@@ -766,14 +1076,25 @@ class RestlessCard extends HTMLElement {
     this._baseSig = nextBaseSig;
 
     const inEditDialog = this._editPreview || (this.isConnected && this._isInsideEditDialog());
+    const effectiveLock = this._resolveEffectiveAdminLock(resolvedCardId, inEditDialog);
     const localEnv = inEditDialog
       ? null
       : readLocalConfigOverride(resolvedCardId, this._baseSig);
     this._localOverrideUpdatedAt = localEnv ? localEnv.updated_at : 0;
+    const isAdmin = inEditDialog || this._isCurrentUserAdmin();
+    const safeOverride = sanitizeOverrideForCaller(
+      localEnv?.config || {},
+      effectiveLock,
+      isAdmin
+    );
 
     this._config = {
       ...deepClone(this._baseConfig),
-      ...(localEnv?.config || {}),
+      ...safeOverride,
+      admin_lock:
+        isAdmin && typeof safeOverride.admin_lock === "boolean"
+          ? safeOverride.admin_lock
+          : effectiveLock,
       type: `custom:${CARD_TAG}`,
       card_id: resolvedCardId,
     };
@@ -796,7 +1117,7 @@ class RestlessCard extends HTMLElement {
 
     const liveEditor = this.shadowRoot?.querySelector('[data-role="live-editor"]');
     if (liveEditor && typeof liveEditor.setConfig === "function") {
-      liveEditor.setConfig(this._config);
+      liveEditor.setConfig(this._getLiveEditorSyncedConfig());
     }
   }
 
@@ -812,6 +1133,23 @@ class RestlessCard extends HTMLElement {
     }
 
     if (!prevHass || prevHass.user?.id !== hass?.user?.id || prevHass.user?.is_admin !== hass?.user?.is_admin) {
+      const inEditDialog = this._editPreview || this._isInsideEditDialog();
+      const cardId = this._config?.card_id || "default";
+      const effectiveLock = this._resolveEffectiveAdminLock(cardId, inEditDialog);
+      if (!inEditDialog && effectiveLock && !this._isCurrentUserAdmin()) {
+        const localEnv = readLocalConfigOverride(cardId, this._baseSig);
+        const safeOverride = sanitizeOverrideForCaller(localEnv?.config || {}, true, false);
+        this._config = {
+          ...deepClone(this._baseConfig),
+          ...safeOverride,
+          admin_lock: true,
+          type: `custom:${CARD_TAG}`,
+          card_id: cardId,
+        };
+        this._applyConfigToView();
+      } else {
+        this._syncAdminLockUi();
+      }
       this._hydrateUserConfigFromHass();
       this._ensureBackendSubscription();
       this._renderCommandsList();
@@ -883,6 +1221,7 @@ class RestlessCard extends HTMLElement {
 
   disconnectedCallback() {
     this._teardownBackendSubscription();
+    this._pendingHaptics.clear();
     if (typeof window !== "undefined") {
       window.removeEventListener("resize", this._boundWindowResize);
       window.removeEventListener("keydown", this._boundKeyDown);
@@ -1026,8 +1365,19 @@ class RestlessCard extends HTMLElement {
     }
   }
 
+  _isDrawerFocusedWhileOpen() {
+    const drawer = this.shadowRoot?.querySelector('[data-role="settings-drawer"]');
+    if (!drawer || drawer.dataset.open !== "true") return false;
+    if (typeof drawer.matches === "function" && drawer.matches(":focus-within")) {
+      return true;
+    }
+    const liveEditor = this.shadowRoot?.querySelector('[data-role="live-editor"]');
+    return Boolean(liveEditor?.shadowRoot?.activeElement);
+  }
+
   _handleViewportEnvironmentChange() {
     if (!this._domBuilt || this._pickerPreviewMode) return;
+    if (this._isDrawerFocusedWhileOpen()) return;
     const viewport = this.shadowRoot?.querySelector('[data-role="viewport"]');
     this._applyFullscreenHeight(viewport);
   }
@@ -1040,6 +1390,58 @@ class RestlessCard extends HTMLElement {
       }
     });
     this._resizeObserver.observe(this);
+  }
+
+  /* ------------------ Companion App Haptics (`window` event) --------------- */
+
+  _initHaptics() {
+    if (this._hapticsBound || !this.shadowRoot) return;
+    this._hapticsBound = true;
+    this.shadowRoot.addEventListener(
+      "click",
+      (e) => {
+        if (e.__forgeHapticHandled) return;
+        const el = e.composedPath().find((n) => n?.dataset?.haptic);
+        if (!el || isHapticTargetDisabled(el)) return;
+        e.__forgeHapticHandled = true;
+        this._haptic(el.dataset.haptic);
+      },
+      { capture: true }
+    );
+  }
+
+  _haptic(type = "light") {
+    if (this._config?.haptics === false) return;
+    if (this._pickerPreviewMode) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    if (!VALID_HAPTIC_TYPES.has(type)) return;
+    if (type === "selection") {
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      if (now - (this._lastSelectionHaptic || 0) < HAPTIC_SELECTION_THROTTLE_MS) return;
+      this._lastSelectionHaptic = now;
+    }
+    dispatchCompanionHaptic(type);
+  }
+
+  _expectHapticConfirmation(actionKey = "default", ttlMs = HAPTIC_PENDING_DEFAULT_TTL_MS) {
+    if (!actionKey || this._config?.haptics === false) return;
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    this._pendingHaptics.set(
+      actionKey,
+      now + Math.max(250, Number(ttlMs) || HAPTIC_PENDING_DEFAULT_TTL_MS)
+    );
+  }
+
+  _confirmPendingHaptic(actionKey = "default", type = "success") {
+    const expiresAt = this._pendingHaptics.get(actionKey);
+    if (!expiresAt) return false;
+    this._pendingHaptics.delete(actionKey);
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (now <= expiresAt) {
+      this._haptic(type);
+      return true;
+    }
+    return false;
   }
 
   /* ------------------- Per-User Live Drawer Persistence -------------------- */
@@ -1109,18 +1511,28 @@ class RestlessCard extends HTMLElement {
         return;
       }
       if (remoteEnv.updated_at >= this._localOverrideUpdatedAt) {
+        const isAdmin = this._isCurrentUserAdmin();
+        const effectiveLock = this._resolveEffectiveAdminLock(cardId, false);
+        const safeRemote = sanitizeOverrideForCaller(remoteEnv.config, effectiveLock, isAdmin);
         this._localOverrideUpdatedAt = remoteEnv.updated_at;
         this._config = {
           ...deepClone(this._baseConfig),
-          ...remoteEnv.config,
+          ...safeRemote,
+          admin_lock:
+            isAdmin && typeof safeRemote.admin_lock === "boolean"
+              ? safeRemote.admin_lock
+              : effectiveLock,
           type: `custom:${CARD_TAG}`,
           card_id: cardId,
         };
+        if (isAdmin && typeof safeRemote.admin_lock === "boolean") {
+          writeLocalAdminLockOverride(cardId, safeRemote.admin_lock, this._baseSig, remoteEnv.updated_at);
+        }
         writeLocalConfigOverride(cardId, this._config, this._baseSig, remoteEnv.updated_at);
         this._applyConfigToView();
         const liveEditor = this.shadowRoot?.querySelector('[data-role="live-editor"]');
         if (liveEditor && typeof liveEditor.setConfig === "function") {
-          liveEditor.setConfig(this._config);
+          liveEditor.setConfig(this._getLiveEditorSyncedConfig());
         }
       }
     } catch (_) {
@@ -1185,6 +1597,17 @@ class RestlessCard extends HTMLElement {
     }
   }
 
+  _getLiveEditorSyncedConfig() {
+    if (!this._backendHydrated) {
+      return this._config;
+    }
+    return {
+      ...deepClone(this._config),
+      admin_control_only: Boolean(this._backendSettings?.admin_control_only),
+      allow_local_file_bodies: Boolean(this._backendSettings?.allow_local_file_bodies),
+    };
+  }
+
   _applyBackendSnapshot(snapshot) {
     if (!snapshot || typeof snapshot !== "object" || !Array.isArray(snapshot.commands)) {
       return;
@@ -1199,11 +1622,7 @@ class RestlessCard extends HTMLElement {
       if (this._drawerOpen && this._domBuilt) {
         const liveEditor = this.shadowRoot?.querySelector('[data-role="live-editor"]');
         if (liveEditor && typeof liveEditor.setConfig === "function") {
-          liveEditor.setConfig({
-            ...deepClone(this._config),
-            admin_control_only: this._backendSettings.admin_control_only,
-            allow_local_file_bodies: this._backendSettings.allow_local_file_bodies,
-          });
+          liveEditor.setConfig(this._getLiveEditorSyncedConfig());
         }
       }
     }
@@ -1269,7 +1688,7 @@ class RestlessCard extends HTMLElement {
   }
 
   async _triggerCommand(cmd) {
-    const cmdKey = cmd.subentry_id || cmd.slug;
+    const cmdKey = String(cmd.subentry_id || cmd.slug || "");
     if (!cmdKey || this._runningKeys.has(cmdKey)) return;
 
     let parsedVars = {};
@@ -1278,6 +1697,7 @@ class RestlessCard extends HTMLElement {
       try {
         const candidate = JSON.parse(rawVars);
         if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+          this._haptic("failure");
           this._inlineFeedbackByKey.set(cmdKey, {
             tone: "error",
             text: "Variables must be a JSON object (e.g. {\"target\": \"office\"}).",
@@ -1287,6 +1707,7 @@ class RestlessCard extends HTMLElement {
         }
         parsedVars = candidate;
       } catch (_) {
+        this._haptic("failure");
         this._inlineFeedbackByKey.set(cmdKey, {
           tone: "error",
           text: "Invalid JSON in template variables input.",
@@ -1298,6 +1719,7 @@ class RestlessCard extends HTMLElement {
 
     this._inlineFeedbackByKey.delete(cmdKey);
     this._runningKeys.add(cmdKey);
+    this._expectHapticConfirmation(cmdKey);
     this._renderCommandsList();
 
     try {
@@ -1324,6 +1746,9 @@ class RestlessCard extends HTMLElement {
             tone: formatStatusTone(status),
             text: `HTTP ${status}`,
           });
+          this._confirmPendingHaptic(cmdKey, Number(status) >= 400 ? "failure" : "success");
+        } else {
+          this._confirmPendingHaptic(cmdKey, "success");
         }
       } else if (typeof this._hass?.callService === "function" && cmd.slug) {
         await this._hass.callService(INTEGRATION_DOMAIN, cmd.slug, parsedVars);
@@ -1331,8 +1756,11 @@ class RestlessCard extends HTMLElement {
           tone: "success",
           text: "Triggered",
         });
+        this._confirmPendingHaptic(cmdKey, "success");
       }
     } catch (err) {
+      this._pendingHaptics.delete(cmdKey);
+      this._haptic("failure");
       const msg = err?.message || String(err || "Request failed");
       this._inlineFeedbackByKey.set(cmdKey, {
         tone: "error",
@@ -1346,8 +1774,34 @@ class RestlessCard extends HTMLElement {
 
   /* ------------------------------ DOM & Events ----------------------------- */
 
+  _shouldHideGearForCaller() {
+    if (!this._hass) return false;
+    const isLocked = Boolean(this._config?.admin_lock ?? DEFAULT_CONFIG.admin_lock);
+    const isAdmin = this._isCurrentUserAdmin();
+    return isLocked && !isAdmin && !HAS_USER_SPECIFIC_SETTINGS;
+  }
+
+  _syncAdminLockUi() {
+    if (!this._domBuilt || !this.shadowRoot) return;
+    const gearBtn = this.shadowRoot.querySelector('[data-role="settings-gear"]');
+    const hideGear = this._shouldHideGearForCaller();
+    if (gearBtn) {
+      gearBtn.hidden = hideGear;
+    }
+    if (hideGear && this._drawerOpen) {
+      this._setDrawerOpen(false);
+    }
+    const liveEditor = this.shadowRoot.querySelector('[data-role="live-editor"]');
+    if (liveEditor) {
+      liveEditor.hass = this._hass;
+      if (typeof liveEditor.setConfig === "function") {
+        liveEditor.setConfig(this._getLiveEditorSyncedConfig());
+      }
+    }
+  }
+
   _setDrawerOpen(open) {
-    this._drawerOpen = Boolean(open);
+    this._drawerOpen = Boolean(open) && !this._shouldHideGearForCaller();
     if (!this._domBuilt) return;
 
     const drawer = this.shadowRoot.querySelector('[data-role="settings-drawer"]');
@@ -1370,18 +1824,48 @@ class RestlessCard extends HTMLElement {
           const updated = ev.detail?.config;
           if (!updated || typeof updated !== "object") return;
           const cardId = this._config?.card_id || updated.card_id || "default";
-          this._localOverrideUpdatedAt = Date.now();
-          this._config = {
-            ...deepClone(DEFAULT_CONFIG),
-            ...deepClone(updated),
-            type: `custom:${CARD_TAG}`,
-            card_id: cardId,
-          };
+          const isAdmin = this._isCurrentUserAdmin();
+          const currentlyLocked = Boolean(this._config?.admin_lock ?? DEFAULT_CONFIG.admin_lock);
+
+          if (!isAdmin && currentlyLocked) {
+            if (!HAS_USER_SPECIFIC_SETTINGS) {
+              this._syncAdminLockUi();
+              return;
+            }
+            const allowedUserUpdates = sanitizeOverrideForCaller(updated, true, false);
+            this._config = {
+              ...deepClone(this._baseConfig || DEFAULT_CONFIG),
+              ...allowedUserUpdates,
+              admin_lock: true,
+              type: `custom:${CARD_TAG}`,
+              card_id: cardId,
+            };
+          } else {
+            const safeUpdated = sanitizeOverrideForCaller(updated, currentlyLocked, isAdmin);
+            this._config = {
+              ...deepClone(DEFAULT_CONFIG),
+              ...safeUpdated,
+              admin_lock: isAdmin ? Boolean(updated.admin_lock) : currentlyLocked,
+              type: `custom:${CARD_TAG}`,
+              card_id: cardId,
+            };
+          }
+
+          const now = Date.now();
+          this._localOverrideUpdatedAt = now;
+          if (isAdmin) {
+            writeLocalAdminLockOverride(
+              cardId,
+              Boolean(this._config.admin_lock),
+              this._baseSig,
+              now
+            );
+          }
           writeLocalConfigOverride(
             cardId,
             this._config,
             this._baseSig,
-            this._localOverrideUpdatedAt
+            now
           );
           this._applyConfigToView();
           this._scheduleUserConfigSave();
@@ -1389,22 +1873,14 @@ class RestlessCard extends HTMLElement {
         slot.appendChild(editor);
       }
       editor.hass = this._hass;
-      editor.setConfig(
-        this._backendHydrated
-          ? {
-              ...deepClone(this._config),
-              admin_control_only: Boolean(this._backendSettings?.admin_control_only),
-              allow_local_file_bodies: Boolean(
-                this._backendSettings?.allow_local_file_bodies
-              ),
-            }
-          : this._config
-      );
+      editor.setConfig(this._getLiveEditorSyncedConfig());
     }
   }
 
   _applyConfigToView() {
     if (!this._domBuilt || this._pickerPreviewMode) return;
+
+    this._syncAdminLockUi();
 
     const viewport = this.shadowRoot.querySelector('[data-role="viewport"]');
     this._applyFullscreenHeight(viewport);
@@ -1532,8 +2008,14 @@ class RestlessCard extends HTMLElement {
             <span class="auth-chip" data-part="auth"></span>
           </div>
         </div>
-        <button type="button" class="run-btn" data-part="run-btn" aria-label="Trigger REST command">
-          Run
+        <button
+          type="button"
+          class="run-btn"
+          data-part="run-btn"
+          aria-label="Trigger REST command"
+          title="Trigger REST command"
+        >
+          <ha-icon data-part="run-icon" icon="mdi:play" aria-hidden="true"></ha-icon>
         </button>
       </div>
       <div class="vars-wrap" data-part="vars-wrap">
@@ -1578,7 +2060,8 @@ class RestlessCard extends HTMLElement {
     methodEl.dataset.tone = formatMethodTone(methodUpper);
 
     const nameEl = row.querySelector('[data-part="name"]');
-    nameEl.textContent = cmd.name || cmd.slug || "Command";
+    const displayName = cmd.name || cmd.slug || "REST command";
+    nameEl.textContent = displayName;
 
     const disabledEl = row.querySelector('[data-part="disabled"]');
     disabledEl.hidden = cmd.enabled !== false;
@@ -1598,17 +2081,26 @@ class RestlessCard extends HTMLElement {
 
     const isRunning = this._runningKeys.has(opts.cmdKey);
     const runBtn = row.querySelector('[data-part="run-btn"]');
+    const runIcon = row.querySelector('[data-part="run-icon"]');
     const btnDisabled = isRunning || cmd.enabled === false || opts.lockedForUser;
     runBtn.disabled = btnDisabled;
-    runBtn.textContent = isRunning
-      ? "Running..."
+    if (runIcon) {
+      const nextIcon = isRunning
+        ? "mdi:timer-sand"
+        : opts.lockedForUser
+          ? "mdi:lock-outline"
+          : "mdi:play";
+      runIcon.setAttribute("icon", nextIcon);
+    }
+    const runLabel = isRunning
+      ? `Running ${displayName}...`
       : opts.lockedForUser
-        ? "Locked"
-        : "Run";
-    runBtn.setAttribute(
-      "aria-label",
-      `Run ${cmd.name || cmd.slug || "REST command"}`
-    );
+        ? `Trigger locked to administrators (${displayName})`
+        : cmd.enabled === false
+          ? `${displayName} is disabled`
+          : `Run ${displayName}`;
+    runBtn.setAttribute("aria-label", runLabel);
+    runBtn.setAttribute("title", runLabel);
 
     const varsWrap = row.querySelector('[data-part="vars-wrap"]');
     varsWrap.hidden = !opts.showVars || cmd.enabled === false;
@@ -1686,6 +2178,13 @@ class RestlessCard extends HTMLElement {
           --rl-error: var(--error-color, #db4437);
           --rl-info: var(--info-color, #039be5);
           font-family: var(--ha-font-family-body, Roboto, Noto, system-ui, -apple-system, sans-serif);
+        }
+        ha-icon {
+          --mdc-icon-size: 18px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
         }
         :host([data-fullscreen="true"]) {
           display: block;
@@ -1773,10 +2272,8 @@ class RestlessCard extends HTMLElement {
           color: var(--rl-primary);
           flex-shrink: 0;
         }
-        .picker-icon svg {
-          width: 16px;
-          height: 16px;
-          fill: currentColor;
+        .picker-icon ha-icon {
+          --mdc-icon-size: 16px;
         }
         .picker-title {
           font-size: 13px;
@@ -1856,10 +2353,8 @@ class RestlessCard extends HTMLElement {
           border: 1px solid color-mix(in srgb, var(--rl-primary) 28%, transparent);
           flex-shrink: 0;
         }
-        .brand-badge svg {
-          width: 19px;
-          height: 19px;
-          fill: currentColor;
+        .brand-badge ha-icon {
+          --mdc-icon-size: 19px;
         }
         .header-titles {
           display: flex;
@@ -2017,15 +2512,22 @@ class RestlessCard extends HTMLElement {
         }
         .manage-link-btn {
           appearance: none;
+          width: 32px;
+          height: 32px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           border: 1px solid color-mix(in srgb, var(--rl-primary) 40%, transparent);
           background: color-mix(in srgb, var(--rl-primary) 14%, transparent);
           color: var(--rl-primary);
           border-radius: 8px;
-          padding: 6px 11px;
-          font-size: 11.5px;
-          font-weight: 600;
+          padding: 0;
           cursor: pointer;
+          flex-shrink: 0;
           transition: background-color 0.15s ease;
+        }
+        .manage-link-btn ha-icon {
+          --mdc-icon-size: 17px;
         }
         .manage-link-btn:hover {
           background: color-mix(in srgb, var(--rl-primary) 22%, transparent);
@@ -2152,16 +2654,22 @@ class RestlessCard extends HTMLElement {
 
         .run-btn {
           appearance: none;
+          width: 34px;
+          height: 34px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           border: none;
-          border-radius: 8px;
-          padding: 7px 14px;
+          border-radius: 9px;
+          padding: 0;
           background: var(--rl-primary);
           color: var(--rl-on-primary);
-          font-size: 12px;
-          font-weight: 600;
           cursor: pointer;
           flex-shrink: 0;
           transition: filter 0.15s ease, opacity 0.15s ease;
+        }
+        .run-btn ha-icon {
+          --mdc-icon-size: 18px;
         }
         .run-btn:hover:not(:disabled) {
           filter: brightness(1.07);
@@ -2242,6 +2750,9 @@ class RestlessCard extends HTMLElement {
           opacity: 0.65;
           transition: opacity 0.2s ease, transform 0.2s ease, background-color 0.2s ease, color 0.2s ease;
         }
+        .settings-gear-btn[hidden] {
+          display: none !important;
+        }
         ha-card:hover .settings-gear-btn,
         .settings-gear-btn:focus-visible,
         .settings-gear-btn[data-active="true"] {
@@ -2252,10 +2763,8 @@ class RestlessCard extends HTMLElement {
         .settings-gear-btn:hover {
           transform: rotate(24deg);
         }
-        .settings-gear-btn svg {
-          width: 17px;
-          height: 17px;
-          fill: currentColor;
+        .settings-gear-btn ha-icon {
+          --mdc-icon-size: 17px;
         }
         .drawer-backdrop {
           position: absolute;
@@ -2273,7 +2782,7 @@ class RestlessCard extends HTMLElement {
         .settings-drawer {
           position: absolute;
           top: 0;
-          inset-inline-end: 0;
+          inset-inline-end: -340px;
           bottom: 0;
           z-index: 11;
           width: min(320px, 90%);
@@ -2287,14 +2796,16 @@ class RestlessCard extends HTMLElement {
           box-shadow: none;
           visibility: hidden;
           pointer-events: none;
-          transform: translateX(102%);
-          transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s;
+          transform: none;
+          transition: inset-inline-end 0.22s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.22s;
         }
         .settings-drawer[data-open="true"] {
-          transform: translateX(0);
+          inset-inline-end: 0;
+          transform: none;
           visibility: visible;
           pointer-events: auto;
           box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+          transition: inset-inline-end 0.22s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0s;
         }
         .drawer-header {
           display: flex;
@@ -2320,25 +2831,27 @@ class RestlessCard extends HTMLElement {
           align-items: center;
           justify-content: center;
           cursor: pointer;
-          font-size: 15px;
-          line-height: 1;
+          padding: 0;
+        }
+        .drawer-close-btn ha-icon {
+          --mdc-icon-size: 16px;
         }
         .drawer-body {
           flex: 1 1 auto;
           min-height: 0;
           overflow-y: auto;
+          -webkit-overflow-scrolling: touch;
+          overscroll-behavior: contain;
           padding: 10px 14px 14px;
         }
       </style>
       <ha-card>
         <div class="viewport" data-role="viewport">
-          <div class="picker-preview" data-role="picker-preview">
+          <div class="picker-preview" data-role="picker-preview" aria-hidden="true">
             <div class="picker-top">
               <div class="picker-title-wrap">
                 <span class="picker-icon">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M15,20A1,1 0 0,0 14,19H13V17H19A2,2 0 0,0 21,15V5A2,2 0 0,0 19,3H5A2,2 0 0,0 3,5V15A2,2 0 0,0 5,17H11V19H10A1,1 0 0,0 9,20H2V22H9A1,1 0 0,0 10,23H14A1,1 0 0,0 15,22H22V20H15M5,15V5H19V15H5M7,7.5L10.5,10L7,12.5V7.5M12,12H17V13.5H12V12Z" />
-                  </svg>
+                  <ha-icon icon="mdi:console-network" aria-hidden="true"></ha-icon>
                 </span>
                 <span class="picker-title" data-role="picker-title">RESTless Commands</span>
               </div>
@@ -2366,21 +2879,18 @@ class RestlessCard extends HTMLElement {
             type="button"
             class="settings-gear-btn"
             data-role="settings-gear"
+            data-haptic="light"
             aria-label="Card Settings"
             title="Card Settings"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.07-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.74,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.07,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.44-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.47-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z" />
-            </svg>
+            <ha-icon icon="mdi:cog" aria-hidden="true"></ha-icon>
           </button>
 
           <div class="console-shell">
             <div class="card-header" data-role="card-header">
               <div class="header-brand">
                 <span class="brand-badge" aria-hidden="true">
-                  <svg viewBox="0 0 24 24">
-                    <path d="M15,20A1,1 0 0,0 14,19H13V17H19A2,2 0 0,0 21,15V5A2,2 0 0,0 19,3H5A2,2 0 0,0 3,5V15A2,2 0 0,0 5,17H11V19H10A1,1 0 0,0 9,20H2V22H9A1,1 0 0,0 10,23H14A1,1 0 0,0 15,22H22V20H15M5,15V5H19V15H5M7,7.5L10.5,10L7,12.5V7.5M12,12H17V13.5H12V12Z" />
-                  </svg>
+                  <ha-icon icon="mdi:console-network" aria-hidden="true"></ha-icon>
                 </span>
                 <div class="header-titles">
                   <span class="card-title" data-role="card-title">RESTless Commands</span>
@@ -2430,9 +2940,11 @@ class RestlessCard extends HTMLElement {
                     type="button"
                     class="manage-link-btn"
                     data-role="open-integrations"
+                    data-haptic="light"
                     aria-label="Open RESTless in Devices and Services"
+                    title="Open RESTless in Devices & Services"
                   >
-                    Manage in Devices &amp; Services
+                    <ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
                   </button>
                 </div>
               </div>
@@ -2454,10 +2966,11 @@ class RestlessCard extends HTMLElement {
                 type="button"
                 class="drawer-close-btn"
                 data-role="settings-close"
-                aria-label="Close Card Settings"
-                title="Close"
+                data-haptic="light"
+                aria-label="Close Settings"
+                title="Close Settings"
               >
-                ×
+                <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
               </button>
             </div>
             <div class="drawer-body" data-role="drawer-body"></div>
@@ -2465,6 +2978,8 @@ class RestlessCard extends HTMLElement {
         </div>
       </ha-card>
     `;
+
+    this._initHaptics();
 
     const gearBtn = this.shadowRoot.querySelector('[data-role="settings-gear"]');
     gearBtn.addEventListener("click", () => {

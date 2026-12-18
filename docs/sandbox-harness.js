@@ -39,7 +39,27 @@ function escapeSandboxHtml(str) {
 /* 1. Lightweight `<ha-card>`, `<hui-panel-view>`, `<ha-selector>` & Helpers  */
 /* -------------------------------------------------------------------------- */
 
+const SANDBOX_FALLBACK_MDI_PATH =
+  "M12,2A10,10 0 1,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 1,1 4,12A8,8 0 0,1 12,4M11,7V13H13V7H11M11,15V17H13V15H11Z";
+
 const SANDBOX_MDI_PATHS = Object.freeze({
+  "mdi:cog":
+    "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z",
+  "mdi:close":
+    "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
+  "mdi:restore":
+    "M13,3A9,9 0 0,0 4,12H1L4.89,15.89L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3Z",
+  "mdi:shield-lock-outline":
+    "M21,11C21,16.55 17.16,21.74 12,23C6.84,21.74 3,16.55 3,11V5L12,1L21,5V11M12,21C15.75,20 19,15.54 19,11.22V6.3L12,3.18L5,6.3V11.22C5,15.54 8.25,20 12,21M14.8,11V9.5C14.8,8.1 13.4,7 12,7C10.6,7 9.2,8.1 9.2,9.5V11C8.6,11 8,11.6 8,12.2V15.7C8,16.4 8.6,17 9.2,17H14.7C15.4,17 16,16.4 16,15.8V12.3C16,11.6 15.4,11 14.8,11M13.5,11H10.5V9.5C10.5,8.7 11.2,8.2 12,8.2C12.8,8.2 13.5,8.7 13.5,9.5V11Z",
+  "mdi:lock-outline":
+    "M12,17C10.89,17 10,16.1 10,15C10,13.89 10.89,13 12,13A2,2 0 0,1 14,15A2,2 0 0,1 12,17M18,20V10H6V20H18M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6C4.89,22 4,21.1 4,20V10C4,8.89 4.89,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z",
+  "mdi:play": "M8,5.14V19.14L19,12.14L8,5.14Z",
+  "mdi:timer-sand":
+    "M6,2H18V8H18V8L14,12L18,16V16H18V22H6V16H6V16L10,12L6,8V8H6V2M16,16.5L12,12.5L8,16.5V20H16V16.5M12,11.5L16,7.5V4H8V7.5L12,11.5M10,6H14V6.75L12,8.75L10,6.75V6Z",
+  "mdi:open-in-new":
+    "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z",
+  "mdi:console-network":
+    "M15,20A1,1 0 0,0 14,19H13V17H17A2,2 0 0,0 19,15V5A2,2 0 0,0 17,3H7A2,2 0 0,0 5,5V15A2,2 0 0,0 7,17H11V19H10A1,1 0 0,0 9,20H2V22H9A1,1 0 0,0 10,23H14A1,1 0 0,0 15,22H22V20H15M7,15V5H17V15H7M8,7.41L10.59,10L8,12.59L9.41,14L13.41,10L9.41,6L8,7.41M12,12V14H16V12H12Z",
   "mdi:ceiling-light": "M8 9H16L21 16H3L8 9M11 2H13V7H11V2M12 19A3 3 0 0 0 15 16H9A3 3 0 0 0 12 19Z",
   "mdi:flash": "M7 2V13H10V22L17 10H13L17 2H7Z",
   "mdi:lightning-bolt": "M11 15H6L13 1V9H18L11 23V15Z",
@@ -74,6 +94,19 @@ const SANDBOX_MDI_PATHS = Object.freeze({
     "M17 18A2 2 0 0 1 19 20A2 2 0 0 1 17 22C15.89 22 15 21.1 15 20C15 18.89 15.89 18 17 18M1 2H4.27L5.21 4H20A1 1 0 0 1 21 5C21 5.17 20.95 5.34 20.88 5.5L17.3 11.97C16.96 12.58 16.3 13 15.55 13H8.1L7.2 14.63L7.17 14.75A0.25 0.25 0 0 0 7.42 15H19V17H7C5.89 17 5 16.1 5 15C5 14.65 5.09 14.32 5.24 14.04L6.6 11.59L3 4H1V2M7 18A2 2 0 0 1 9 20A2 2 0 0 1 7 22C5.89 22 5 21.1 5 20C5 18.89 5.89 18 7 18M16 11L18.78 6H6.14L8.5 11H16Z",
 });
 
+function resolveSandboxMdiPath(iconName) {
+  const clean = String(iconName || "").trim();
+  if (!clean) return SANDBOX_FALLBACK_MDI_PATH;
+  if (SANDBOX_MDI_PATHS[clean]) return SANDBOX_MDI_PATHS[clean];
+  if (clean.endsWith("-outline")) {
+    const base = clean.slice(0, -8);
+    if (SANDBOX_MDI_PATHS[base]) return SANDBOX_MDI_PATHS[base];
+  } else if (SANDBOX_MDI_PATHS[`${clean}-outline`]) {
+    return SANDBOX_MDI_PATHS[`${clean}-outline`];
+  }
+  return SANDBOX_FALLBACK_MDI_PATH;
+}
+
 function inferSandboxEntityIcon(entityId, stateObj) {
   const explicit = stateObj?.attributes?.icon;
   if (explicit && SANDBOX_MDI_PATHS[explicit]) return explicit;
@@ -93,7 +126,7 @@ function inferSandboxEntityIcon(entityId, stateObj) {
 }
 
 function renderSandboxMdiSvg(iconName) {
-  const path = SANDBOX_MDI_PATHS[iconName] || SANDBOX_MDI_PATHS["mdi:gauge"];
+  const path = resolveSandboxMdiPath(iconName);
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 }
 
@@ -384,6 +417,78 @@ if (!customElements.get("ha-card")) {
     }
   }
   customElements.define("ha-card", ForgeSandboxHaCard);
+}
+
+if (!customElements.get("ha-icon")) {
+  class ForgeSandboxHaIcon extends HTMLElement {
+    static get isForgeSandboxShim() {
+      return true;
+    }
+
+    static get observedAttributes() {
+      return ["icon"];
+    }
+
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._icon = "";
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: var(--mdc-icon-size, 24px);
+            height: var(--mdc-icon-size, 24px);
+            line-height: 0;
+            vertical-align: middle;
+          }
+          svg {
+            width: 100%;
+            height: 100%;
+            display: block;
+            fill: currentColor;
+          }
+        </style>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path /></svg>
+      `;
+      this._pathEl = this.shadowRoot.querySelector("path");
+    }
+
+    connectedCallback() {
+      this._syncIcon();
+    }
+
+    attributeChangedCallback() {
+      this._syncIcon();
+    }
+
+    set icon(val) {
+      const next = val ? String(val) : "";
+      this._icon = next;
+      if (this.getAttribute("icon") !== next) {
+        if (next) {
+          this.setAttribute("icon", next);
+        } else {
+          this.removeAttribute("icon");
+        }
+      } else {
+        this._syncIcon();
+      }
+    }
+
+    get icon() {
+      return this._icon || this.getAttribute("icon") || "";
+    }
+
+    _syncIcon() {
+      if (!this._pathEl) return;
+      const name = this._icon || this.getAttribute("icon") || "";
+      this._pathEl.setAttribute("d", resolveSandboxMdiPath(name));
+    }
+  }
+  customElements.define("ha-icon", ForgeSandboxHaIcon);
 }
 
 if (!customElements.get("hui-panel-view")) {
@@ -2519,10 +2624,20 @@ async function bootstrapSandbox() {
       });
     }
 
-    getStateForUser() {
+    getStateForUser(user = null) {
+      const isAdmin = user ? Boolean(user.is_admin) : true;
       const sorted = [...this.commands]
         .sort((a, b) => Number(!a.enabled) - Number(!b.enabled) || a.name.localeCompare(b.name))
-        .map((c) => deepClone(c));
+        .map((c) => {
+          const item = deepClone(c);
+          if (!isAdmin) {
+            item.url_display = "";
+            if (item.diagnostics && typeof item.diagnostics === "object") {
+              item.diagnostics.last_response_preview = null;
+            }
+          }
+          return item;
+        });
       return {
         entry_id: "rest_less_demo_hub",
         title: "RESTless",
@@ -2539,7 +2654,8 @@ async function bootstrapSandbox() {
       const entry = { getUserFn, cb };
       this.subscribers.add(entry);
       try {
-        cb(this.getStateForUser());
+        const u = typeof getUserFn === "function" ? getUserFn() : null;
+        cb(this.getStateForUser(u));
       } catch (_) {}
       return () => {
         this.subscribers.delete(entry);
@@ -2547,10 +2663,11 @@ async function bootstrapSandbox() {
     }
 
     _notifySubscribers() {
-      this.state = this.getStateForUser();
+      this.state = this.getStateForUser({ is_admin: true });
       for (const sub of this.subscribers) {
         try {
-          sub.cb(this.getStateForUser());
+          const u = typeof sub.getUserFn === "function" ? sub.getUserFn() : null;
+          sub.cb(this.getStateForUser(u));
         } catch (_) {}
       }
     }
@@ -3863,6 +3980,10 @@ async function bootstrapSandbox() {
     renderBackendInspector();
     mountStage();
     pushLog("Reset", "Restored default RESTless mock commands & card state");
+  });
+
+  window.addEventListener("haptic", (ev) => {
+    pushLog("Haptic", String(ev?.detail || "light"));
   });
 
   window.__FORGE_SANDBOX__ = {

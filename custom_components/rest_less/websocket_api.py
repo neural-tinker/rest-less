@@ -8,6 +8,7 @@ from homeassistant.components import websocket_api
 from homeassistant.components.websocket_api import ActiveConnection
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 import voluptuous as vol
 
 from .command_runner import (
@@ -44,14 +45,30 @@ from .const import (
 from .file_loader import async_ensure_local_files_dir, is_local_file_bodies_enabled
 
 
+def _format_admin_url_display(
+    raw_url: str,
+    config: dict[str, Any] | Any,
+    *,
+    max_length: int = 180,
+) -> str:
+    """Return scheme, host, and path for administrators with query string, fragment, and credentials stripped."""
+    if not raw_url:
+        return ""
+    without_query = raw_url.split("?", 1)[0].split("#", 1)[0]
+    return scrub_secrets(without_query, config, max_length=max_length)
+
+
 def _serialize_sanitized_state(
     hass: HomeAssistant,
     runtime: RestlessRuntimeData,
+    *,
+    is_admin: bool = False,
 ) -> dict[str, Any]:
-    """Serialize subentry commands and diagnostics with all credentials stripped."""
+    """Serialize subentry commands and diagnostics with secrets and non-admin URLs omitted."""
     entry = runtime.entry
     admin_only = bool(entry.options.get(CONF_ADMIN_CONTROL_ONLY, False))
     allow_local_files = is_local_file_bodies_enabled(hass, entry)
+    ent_reg = er.async_get(hass)
 
     commands: list[dict[str, Any]] = []
     for subentry in entry.subentries.values():
@@ -61,7 +78,17 @@ def _serialize_sanitized_state(
         slug = str(data.get(CONF_SLUG) or "")
         enabled = bool(data.get(CONF_ENABLED, DEFAULT_ENABLED))
         create_button = bool(data.get(CONF_CREATE_BUTTON, DEFAULT_CREATE_BUTTON))
-        diag = runtime.get_diagnostics(subentry.subentry_id)
+        diag_dict = runtime.get_diagnostics(subentry.subentry_id).as_dict()
+        if not is_admin:
+            diag_dict["last_response_preview"] = None
+
+        button_entity_id: str | None = None
+        if enabled and create_button and slug:
+            unique_id = f"{entry.entry_id}_{subentry.subentry_id}_button"
+            button_entity_id = (
+                ent_reg.async_get_entity_id("button", DOMAIN, unique_id)
+                or f"button.{DOMAIN}_{slug}"
+            )
 
         commands.append(
             {
@@ -71,10 +98,14 @@ def _serialize_sanitized_state(
                 "action": f"{DOMAIN}.{slug}" if slug else "",
                 "enabled": enabled,
                 "method": str(data.get(CONF_METHOD) or DEFAULT_METHOD).upper(),
-                "url_display": scrub_secrets(
-                    str(data.get(CONF_URL) or ""),
-                    data,
-                    max_length=180,
+                "url_display": (
+                    _format_admin_url_display(
+                        str(data.get(CONF_URL) or ""),
+                        data,
+                        max_length=180,
+                    )
+                    if is_admin
+                    else ""
                 ),
                 "auth_type": str(data.get(CONF_AUTH_TYPE) or AUTH_NONE),
                 "auth_header_name": str(
@@ -86,10 +117,8 @@ def _serialize_sanitized_state(
                 "verify_ssl": bool(data.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL)),
                 "timeout": int(data.get(CONF_TIMEOUT, DEFAULT_TIMEOUT)),
                 "create_button": create_button,
-                "button_entity_id": (
-                    f"button.{DOMAIN}_{slug}" if (enabled and create_button and slug) else None
-                ),
-                "diagnostics": diag.as_dict(),
+                "button_entity_id": button_entity_id,
+                "diagnostics": diag_dict,
             }
         )
 
@@ -134,7 +163,11 @@ async def ws_get_state(
         )
         return
 
-    connection.send_result(msg["id"], _serialize_sanitized_state(hass, runtime))
+    is_admin = bool(connection.user and connection.user.is_admin)
+    connection.send_result(
+        msg["id"],
+        _serialize_sanitized_state(hass, runtime, is_admin=is_admin),
+    )
 
 
 @websocket_api.websocket_command(
@@ -165,10 +198,11 @@ async def ws_subscribe(
         active = get_active_runtime(hass)
         if active is None:
             return
+        caller_is_admin = bool(connection.user and connection.user.is_admin)
         connection.send_message(
             websocket_api.event_message(
                 msg_id,
-                _serialize_sanitized_state(hass, active),
+                _serialize_sanitized_state(hass, active, is_admin=caller_is_admin),
             )
         )
 
@@ -226,7 +260,7 @@ async def ws_mutate(
         runtime.notify_ws_subscribers()
         connection.send_result(
             msg["id"],
-            {"state": _serialize_sanitized_state(hass, runtime)},
+            {"state": _serialize_sanitized_state(hass, runtime, is_admin=is_admin)},
         )
         return
 
@@ -249,7 +283,7 @@ async def ws_mutate(
         runtime.notify_ws_subscribers()
         connection.send_result(
             msg["id"],
-            {"state": _serialize_sanitized_state(hass, runtime)},
+            {"state": _serialize_sanitized_state(hass, runtime, is_admin=is_admin)},
         )
         return
 
@@ -311,7 +345,7 @@ async def ws_mutate(
             msg["id"],
             {
                 "response": response,
-                "state": _serialize_sanitized_state(hass, runtime),
+                "state": _serialize_sanitized_state(hass, runtime, is_admin=is_admin),
             },
         )
         return

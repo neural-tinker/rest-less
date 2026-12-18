@@ -57,6 +57,7 @@ from .const import (
 from .file_loader import async_load_local_file_body
 
 _URL_USERINFO_RE = re.compile(r"(https?://)([^/\s:@]+):([^/\s@]+)@")
+_URL_QUERY_RE = re.compile(r"(https?://[^\s\"'<>?#]+)\?[^\s\"'<>#]*")
 _BEARER_TOKEN_RE = re.compile(r"(Bearer\s+)[^\s\"',;]+", flags=re.IGNORECASE)
 
 
@@ -87,6 +88,7 @@ class RestlessRuntimeData:
 
     entry: ConfigEntry
     registered_services: dict[str, str] = field(default_factory=dict)
+    subentry_slugs: dict[str, str] = field(default_factory=dict)
     diagnostics: dict[str, CommandDiagnostics] = field(default_factory=dict)
     button_entities: dict[str, Any] = field(default_factory=dict)
     add_button_entities: AddConfigEntryEntitiesCallback | None = None
@@ -122,11 +124,12 @@ def scrub_secrets(
     *,
     max_length: int | None = MAX_ERROR_LENGTH,
 ) -> str:
-    """Strip passwords, tokens, and URL userinfo from diagnostic strings."""
+    """Strip passwords, tokens, URL userinfo, and URL query parameters from diagnostic strings."""
     if not raw_text:
         return ""
 
     cleaned = _URL_USERINFO_RE.sub(r"\1***:***@", raw_text)
+    cleaned = _URL_QUERY_RE.sub(r"\1?***REDACTED***", cleaned)
     cleaned = _BEARER_TOKEN_RE.sub(r"\1***REDACTED***", cleaned)
 
     candidates: list[str] = []
