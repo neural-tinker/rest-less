@@ -3,7 +3,7 @@
 [![HACS Default](https://img.shields.io/badge/HACS-Integration-41BDF5.svg?style=flat-square)](https://www.hacs.xyz/)
 [![Live Sandbox](https://img.shields.io/badge/Live%20Sandbox-GitHub%20Pages-0ea5e9.svg?style=flat-square)](https://neural-tinker.github.io/rest-less/)
 [![Zero Helpers](https://img.shields.io/badge/Home%20Assistant-Zero%20Helpers-18BCF2.svg?style=flat-square)](https://www.home-assistant.io/)
-[![Version](https://img.shields.io/badge/version-v1.0.4-10b981.svg?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v1.0.5-10b981.svg?style=flat-square)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](./LICENSE)
 
 UI-managed outbound REST command console with live diagnostics and template variable triggers.
@@ -36,7 +36,7 @@ UI-managed outbound REST command console with live diagnostics and template vari
 
 > [!CAUTION]
 > **Downloading via HACS or copying files into `custom_components/` only places the files on disk—the custom card will NOT appear until you add the integration!**
-> After restarting Home Assistant, go to **Settings → Devices & Services → + Add Integration**, search for **RESTless Commands**, and click **Submit** (or click the button below). Adding the integration starts the backend and automatically registers `/rest_less_static/rest-less.js?v=1.0.4` in Lovelace Dashboard Resources.
+> After restarting Home Assistant, go to **Settings → Devices & Services → + Add Integration**, search for **RESTless Commands**, and click **Submit** (or click the button below). Adding the integration starts the backend and automatically registers `/rest_less_static/rest-less.js?v=1.0.5` in Lovelace Dashboard Resources.
 
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=rest_less)
 
@@ -85,7 +85,7 @@ condition: template
 value_template: "{{ printer_reply.status == 200 and printer_reply.json.state == 'printing' }}"
 ```
 
-> **Error Handling:** Network failures, invalid rendered URLs, template errors, and timeouts (`1`–`120s`) raise `HomeAssistantError` (with passwords, tokens, URL userinfo, and URL query strings scrubbed) while still recording `last_error` and `last_duration_ms` diagnostics.
+> **Error Handling:** Network failures, invalid rendered URLs (which omit the rendered URL to avoid exposing path-embedded secrets), template errors, and timeouts (`1`–`120s`) raise `HomeAssistantError` (with passwords, tokens, URL userinfo, and URL query strings scrubbed) while still recording `last_error` and `last_duration_ms` diagnostics.
 
 ### 3. Template Variables in Action Data
 

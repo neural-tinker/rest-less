@@ -227,9 +227,17 @@ async def _async_run_http_request(
         ).strip()
 
         parsed_url = urlsplit(rendered_url)
-        if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+        if not rendered_url:
             raise ValueError(
-                f"Rendered URL must begin with http:// or https:// and include a host (got {rendered_url!r})."
+                "Rendered URL is empty; must begin with http:// or https:// and include a host."
+            )
+        if parsed_url.scheme not in {"http", "https"}:
+            raise ValueError(
+                "Rendered URL must begin with http:// or https:// and include a host (invalid or missing scheme)."
+            )
+        if not parsed_url.netloc:
+            raise ValueError(
+                "Rendered URL must begin with http:// or https:// and include a host (missing host)."
             )
 
         rendered_headers: dict[str, str] = {}

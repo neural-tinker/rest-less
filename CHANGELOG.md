@@ -4,6 +4,11 @@ All notable changes to **RESTless Commands** (`rest-less` / `custom_components/r
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.5] - 2026-12-18
+
+### Fixed
+- Prevented rendered URLs from being echoed in invalid-URL `ValueError` and `last_error` diagnostic messages in `command_runner.py` (splitting empty URL, invalid/missing scheme, and missing host errors) so path- or query-embedded API keys and webhook tokens never leak into logs or diagnostics.
+
 ## [1.0.4] - 2026-12-18
 
 ### Added
